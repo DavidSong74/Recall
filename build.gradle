@@ -1,0 +1,15 @@
+buildscript { repositories { google(); mavenCentral() }; dependencies { classpath "com.android.tools.build:gradle:8.11.0" } }
+apply plugin: "com.android.application"
+android {
+    namespace 'io.recall.voice'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.recall.voice'
+        minSdk 26
+        targetSdk 36
+        testInstrumentationRunner project.findProperty("runner") ?: "io.recall.voice.Smoke"
+        versionCode 2
+        versionName '1.1'
+    }
+}
+repositories { google(); mavenCentral() }
