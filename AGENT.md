@@ -11,21 +11,26 @@ Recall is a native Android app written in Java. Open the repository root in Andr
 
 ## Behaviour to preserve
 
-- Keep both sides editable after dictation. Check both “Question … Answer …” and “Front … Back …” as well as a missing separator.
-- Keep stored cards readable across updates. Reviews.Card stores a JSON array of front, back, next due time in milliseconds and interval in days. The preference key is the card ID. Migrate existing data if changing the format.
+- Keep both sides editable after dictation. Check both “Question … Answer …” and “Front … Back …” as well as a missing separator. Keep signs and decimals such as -5 and .5.
+- Keep stored cards readable across updates. Card stores a JSON array of front, back, next due time in milliseconds and interval in days. The preference key is the card ID. Migrate existing data if changing the format. Skip unreadable entries without deleting them.
 - Show the earliest due question first. After grading, reset to the question side of the next due card. Close when no more cards are due. Never advance into future cards or dismiss the Android keyguard.
-- Keep all four ratings on the centre card and the notification fallback available when overlay permission is off. Preview must leave real review intervals unchanged.
+- Keep all four ratings on the card and the notification fallback available when overlay permission is off. The test card must leave the deck unchanged.
+- LockCard must stay open when it is stopped with the display off. A card that comes due while the phone sleeps is stopped immediately, and staying open is what shows it on the next wake.
+- Watcher must be a foreground service, started by an exact alarm. Android freezes background apps, so a plain screen-on receiver misses cards that came due while the phone was in use. It runs only while a card is due.
+- Never turn the display on. Unlocking must return to whatever the user was doing, not open Recall.
 - Use a disposable emulator for tests. Never clear a personal deck to satisfy a test precondition.
 
 ## Tests
 
-The instrumentation sources are in [src/androidTest](src/androidTest/java/io/recall/voice). Smoke exercises a simulated speech result, a real alarm and notification grading. LockSmoke expects a locked emulator and a manual Hard rating. QueueSmoke exercises four ratings, automatic advancement and exclusion of a future card.
+- `./gradlew testDebugUnitTest` covers dictation parsing and intervals.
+- `./gradlew lintDebug` should report no errors. It needs the network on first use.
+- [Smoke](src/androidTest/java/io/recall/voice/Smoke.java) covers the whole app in about a minute. It locks and wakes the device itself. Use an empty disposable emulator with the PIN 1234, and replace SERIAL with its ID from adb devices.
 
-To run QueueSmoke, use an empty disposable emulator with notifications and display-over-other-apps access granted to Recall. Build and install both APKs, lock the emulator with the display awake, then start instrumentation. Replace SERIAL with the emulator ID from adb devices.
+      ./gradlew assembleDebug assembleDebugAndroidTest
+      adb -s SERIAL shell locksettings set-pin 1234
+      adb -s SERIAL install -r -g build/outputs/apk/debug/Recall-debug.apk
+      adb -s SERIAL install -r build/outputs/apk/androidTest/debug/Recall-debug-androidTest.apk
+      adb -s SERIAL shell appops set io.recall.voice SYSTEM_ALERT_WINDOW allow
+      adb -s SERIAL shell am instrument -w io.recall.voice.test/io.recall.voice.Smoke
 
-    ./gradlew -Prunner=io.recall.voice.QueueSmoke assembleDebug assembleDebugAndroidTest
-    adb -s SERIAL install -r -g build/outputs/apk/debug/Recall-debug.apk
-    adb -s SERIAL install -r build/outputs/apk/androidTest/debug/Recall-debug-androidTest.apk
-    adb -s SERIAL shell am instrument -w io.recall.voice.test/io.recall.voice.QueueSmoke
-
-Use the same runner name at build and launch time. Check the instrumentation result for PASS. Verify real speech recognition and device-specific lock-screen behaviour separately on hardware.
+Check the result for PASS. Verify real speech recognition and Xiaomi lock-screen behaviour separately on hardware.

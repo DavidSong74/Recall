@@ -1,0 +1,100 @@
+<resources>
+    <string name="app_name">Recall</string>
+
+    <!-- Home -->
+    <string name="finish_setup">Finish lock-screen setup  ›</string>
+    <plurals name="review">
+        <item quantity="one">Review %d card</item>
+        <item quantity="other">Review %d cards</item>
+    </plurals>
+    <string name="example">Say both sides in one go.\n\n“Question, what is the capital of Australia? Answer, Canberra.”</string>
+    <string name="dictate">Dictate card</string>
+    <string name="type">Type instead</string>
+    <string name="your_cards">Your cards · %d</string>
+    <string name="due_now">Due now</string>
+    <string name="due_soon">In about a minute</string>
+    <string name="setup">Lock screen</string>
+    <string name="export">Export</string>
+    <string name="import_deck">Import</string>
+    <string name="exported">Deck exported</string>
+    <string name="export_failed">Couldn’t write that file</string>
+    <string name="import_failed">That file isn’t a Recall export</string>
+    <string name="no_files">No file manager found</string>
+    <plurals name="imported">
+        <item quantity="one">%d card added</item>
+        <item quantity="other">%d cards added</item>
+    </plurals>
+
+    <!-- Editor -->
+    <string name="new_card">New card</string>
+    <string name="edit_card">Edit card</string>
+    <string name="hint_new">Say “answer” between the two sides.</string>
+    <string name="hint_edit">Its review date stays the same.</string>
+    <string name="question">Question</string>
+    <string name="answer">Answer</string>
+    <string name="save">Save card</string>
+    <string name="save_changes">Save changes</string>
+    <string name="dictate_again">Dictate</string>
+    <string name="speech_prompt">Question … Answer …</string>
+    <string name="no_speech_service">No speech service found. Type both sides instead.</string>
+    <string name="not_heard">Nothing was heard. Dictate again or type both sides.</string>
+    <string name="shortened">Shortened to 500 characters per side. Check before saving.</string>
+    <string name="no_divider">Couldn’t find the answer. Add it below.</string>
+    <string name="check_card">Check both sides, then save.</string>
+    <string name="both_sides">Add both a question and an answer.</string>
+    <string name="saved">Saved. First review in about a minute.</string>
+    <string name="saved_no_reminders">Saved. Finish lock-screen setup to be reminded.</string>
+    <string name="replace_draft">Replace this draft with a new recording?</string>
+    <string name="delete">Delete card</string>
+    <string name="delete_question">Delete this card and its review history?</string>
+    <string name="discard_question">Discard your changes?</string>
+    <string name="discard">Discard</string>
+    <string name="keep_editing">Keep editing</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- Review -->
+    <string name="notification_title">Think of the answer</string>
+    <string name="channel">Due cards</string>
+    <string name="show_answer">Show answer</string>
+    <string name="later">Remind me in 1 hour</string>
+    <string name="close">Close</string>
+    <string name="close_symbol" translatable="false">×</string>
+    <string name="all_done">All caught up</string>
+    <string name="ten_minutes">10 min</string>
+    <plurals name="days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="demo_question">Can you see this card?</string>
+    <string name="demo_answer">Your lock screen is ready.</string>
+
+    <!-- Setup -->
+    <string name="setup_title">Review on your lock screen</string>
+    <string name="setup_privacy">Anyone holding your phone can read and rate these cards.</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="looks_on">Looks on</string>
+    <string name="allow">Allow  ›</string>
+    <string name="check">Check  ›</string>
+    <string name="notifications">Notifications</string>
+    <string name="notifications_text">A silent reminder with Reveal and rating buttons.</string>
+    <string name="card">Large card</string>
+    <string name="card_text">Waits on the lock screen until you wake your phone. Needs “Display over other apps”.</string>
+    <string name="notifications_only">Use notifications only</string>
+    <string name="xiaomi_title">Extra steps on Xiaomi</string>
+    <string name="xiaomi_text">HyperOS and MIUI block lock-screen cards until you allow them. Names can differ slightly.</string>
+    <string name="xiaomi_permissions">Other permissions</string>
+    <string name="xiaomi_permissions_text">Allow “Show on Lock screen” and “Open new windows while running in the background”.</string>
+    <string name="xiaomi_autostart">Background autostart</string>
+    <string name="xiaomi_autostart_text">Turn it on for Recall, so reviews still arrive after the phone clears apps.</string>
+    <string name="xiaomi_battery">Battery saver</string>
+    <string name="xiaomi_battery_text">In App info, open Battery saver and choose “No restrictions”.</string>
+    <string name="test">Test on lock screen</string>
+    <string name="test_text">Try it now. Your deck won’t change.</string>
+    <string name="test_waiting">Lock your phone now, wait 20 seconds, then wake it.</string>
+    <string name="test_shown">✓ The card appeared on this phone’s lock screen.</string>
+    <string name="test_blocked">The phone blocked the card. Check the steps above, then test again.</string>
+    <string name="test_unseen">The card opened but never reached the lock screen. Test again and wake the phone without unlocking it. If it still doesn’t appear, check the steps above.</string>
+    <string name="test_unlocked">The phone wasn’t locked in time. Test again and lock it straight away.</string>
+    <string name="test_late">The test never started, so the phone may be holding Recall back. Check the steps above, then test again.</string>
+</resources>

@@ -1,0 +1,130 @@
+package io.recall.voice;
+
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+/** Colours and view helpers shared by every screen. */
+abstract class Screen extends Activity {
+    static final int INK = 0xff103932, TEAL = 0xff07584f, MUTED = 0xff506961, MINT = 0xffc0f4d4;
+    static final int PAPER = 0xfff4f6ef, WHITE = Color.WHITE;
+    static final int NONE = Color.TRANSPARENT;
+
+    int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    GradientDrawable box(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(dp(radius));
+        shape.setColor(color);
+        return shape;
+    }
+
+    RippleDrawable ripple(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(0x26000000), box(color, radius), box(WHITE, radius));
+    }
+
+    LinearLayout column() {
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        return v;
+    }
+
+    /** Adds a full-width child to a column, or an equal share to a row. */
+    <T extends View> T add(LinearLayout parent, T child, int gap) {
+        boolean row = parent.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(row ? 0 : ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT, row ? 1 : 0);
+        if (row) p.setMarginStart(dp(gap));
+        else p.topMargin = dp(gap);
+        parent.addView(child, p);
+        return child;
+    }
+
+    LinearLayout panel(LinearLayout parent, int gap) {
+        LinearLayout v = add(parent, column(), gap);
+        v.setPadding(dp(18), dp(16), dp(18), dp(16));
+        v.setBackground(ripple(WHITE, 20));
+        return v;
+    }
+
+    private void style(TextView v, CharSequence text, int size, int color, boolean bold) {
+        v.setText(text);
+        v.setTextSize(size);
+        v.setTextColor(color);
+        v.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+    }
+
+    TextView label(LinearLayout parent, CharSequence text, int size, int color, boolean bold, int gap) {
+        TextView v = new TextView(this);
+        style(v, text, size, color, bold);
+        return add(parent, v, gap);
+    }
+
+    Button button(LinearLayout parent, int text, int fill, int color, int gap, Runnable click) {
+        Button v = new Button(this);
+        style(v, getString(text), 16, color, true);
+        v.setAllCaps(false);
+        v.setStateListAnimator(null);
+        v.setGravity(Gravity.CENTER);
+        v.setMinHeight(dp(52));
+        v.setPadding(dp(8), dp(8), dp(8), dp(8));
+        v.setBackground(ripple(fill, 16));
+        v.setOnClickListener(x -> click.run());
+        return add(parent, v, gap);
+    }
+
+    /** Keeps scrolling content clear of the system bars, camera cutout and keyboard. */
+    void pad(View scroll) {
+        scroll.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(0, insets.getSystemWindowInsetTop(), 0, insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+    }
+
+    CharSequence interval(int days) {
+        return days == 0 ? getString(R.string.ten_minutes) : getResources().getQuantityString(R.plurals.days, days, days);
+    }
+
+    void toast(int text) {
+        toast(getString(text));
+    }
+
+    void toast(CharSequence text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    }
+
+    /** Opens the first settings page this phone has, ending with the app's own details page. */
+    void openFirst(Intent... pages) {
+        for (Intent page : pages) if (open(page)) return;
+        open(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri()));
+    }
+
+    private boolean open(Intent page) {
+        try {
+            startActivity(page);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    Uri appUri() {
+        return Uri.parse("package:" + getPackageName());
+    }
+}

@@ -1,138 +1,206 @@
 package io.recall.voice;
 
-import android.app.*;
-import android.content.*;
+import android.app.AlarmManager;
+import android.app.KeyguardManager;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
-import org.json.*;
-import java.util.*;
-import static io.recall.voice.Logic.*;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.util.Log;
+import java.util.List;
 
+/** Schedules reviews, posts the notification, and opens the lock-screen card. */
 public class Reviews extends BroadcastReceiver {
-    static final String CHANNEL="reviews";
-    static final String[] GRADES={"Again","Hard","Good","Easy"};
-    static final int ID=15;
-    static SharedPreferences db(Context c){ return c.getSharedPreferences("deck",0); }
-    static class Card {
-        String id=UUID.randomUUID().toString(), front, back;
-        long due=System.currentTimeMillis()+MIN;
-        int interval;
-        Card(String f,String b){front=f;back=b;}
-        static Card read(String key,String json){
+    static final String CHANNEL = "reviews";
+    static final String[] GRADES = {"Again", "Hard", "Good", "Easy"};
+    static final int ID = 15;
+    static final long RECHECK = 15 * Logic.MIN;
 
-            try {
-                JSONArray a=new JSONArray(json);
-                Card row=new Card(a.getString(0),a.getString(1)); row.id=key; row.due=a.getLong(2); row.interval=a.getInt(3); return row;
-            } catch(JSONException e){throw new IllegalStateException(e);}
-        }
-        void save(Context c){
-            db(c).edit().putString(id,new JSONArray().put(front).put(back).put(due).put(interval).toString()).apply();
-        }
-        String token(){return id+"/"+due;}
+    private static final String DUE = "Due", REVEAL = "Reveal", LATER = "Later", TEST = "Test";
+
+    /** Outcome of the last lock-screen test, stored under this preference key. */
+    static final String TEST_RESULT = "test", TEST_TIME = "testTime";
+    static final String WAITING = "waiting", UNLOCKED = "unlocked", BLOCKED = "blocked", UNSEEN = "unseen", SHOWN = "shown";
+
+    private static String revealed;
+    private static long quietUntil;
+
+    static SharedPreferences prefs(Context c) {
+        return c.getSharedPreferences("prefs", Context.MODE_PRIVATE);
     }
-    static List<Card> cards(Context c){
-        List<Card> all=new ArrayList<>();
-        for(Map.Entry<String,?> e:db(c).getAll().entrySet()) all.add(Card.read(e.getKey(),(String)e.getValue()));
-        all.sort(Comparator.comparingLong(x->x.due));
-        return all;
+
+    static boolean isLocked(Context c) {
+        return c.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
-    static boolean enabled(Context c){
-        NotificationManager nm=c.getSystemService(NotificationManager.class);
-        NotificationChannel channel=new NotificationChannel(CHANNEL,"Due cards",NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setSound(null,null);
+
+    /** True when review notifications can be shown. */
+    static boolean enabled(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, c.getString(R.string.channel),
+            NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setSound(null, null);
         nm.createNotificationChannel(channel);
-        return nm.areNotificationsEnabled() && nm.getNotificationChannel(CHANNEL).getImportance()!=0;
+        return nm.areNotificationsEnabled()
+            && nm.getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
-    static PendingIntent action(Context c,String verb,String token){
-        Intent i=new Intent(c,Reviews.class).setAction(verb).setData(Uri.parse("recall://review/"+token));
-        return PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_IMMUTABLE);
+
+    /** True when the lock-screen card is switched on and Android lets Recall open it. */
+    static boolean large(Context c) {
+        return prefs(c).getBoolean("large", false) && Settings.canDrawOverlays(c);
     }
-    static Notification.Action button(Context c,Card card,String title){
-        return new Notification.Action.Builder(null,title,action(c,title,card.token())).build();
+
+    /** Someone who switched the card off has finished setup. On Xiaomi, only a seen test card proves it works. */
+    static boolean needsSetup(Context c) {
+        if (!enabled(c)) return true;
+        if (!prefs(c).getBoolean("large", true)) return false;
+        return !large(c) || (Xiaomi.isXiaomi() && !SHOWN.equals(prefs(c).getString(TEST_RESULT, null)));
     }
-    static boolean large(Context c){
-        return c.getSharedPreferences("prefs",0).getBoolean("large",false)
-            && android.provider.Settings.canDrawOverlays(c);
-    }
-    static BroadcastReceiver wake;
-    static void watch(Context c,boolean active){
-        Context app=c.getApplicationContext();
-        if(!active && wake!=null){app.unregisterReceiver(wake);wake=null;}
-        if(!active || wake!=null)return;
-        wake=new BroadcastReceiver(){
-            public void onReceive(Context context,Intent intent){
-                new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->showLocked(app),250);
-            }
-        };
-        IntentFilter f=new IntentFilter(Intent.ACTION_SCREEN_ON);
-        if(Build.VERSION.SDK_INT>=33)app.registerReceiver(wake,f,Context.RECEIVER_NOT_EXPORTED);
-        else app.registerReceiver(wake,f);
-    }
-    static void showLocked(Context c){
-        if(!large(c) || !enabled(c) || !c.getSystemService(KeyguardManager.class).isKeyguardLocked())return;
-        List<Card> all=cards(c);
-        if(all.isEmpty()||all.get(0).due>System.currentTimeMillis())return;
-        try{
-            c.startActivity(new Intent(c,LockCard.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
-        }catch(SecurityException denied){android.util.Log.w("Recall","Using notification",denied);}
-    }
-    static void refresh(Context c){refresh(c,null);}
-    static void refresh(Context c,String reveal){
-        NotificationManager nm=c.getSystemService(NotificationManager.class);
-        AlarmManager am=c.getSystemService(AlarmManager.class);
-        PendingIntent alarm=action(c,"Due","alarm");
+
+    /** Brings the notification, alarm and screen watcher in line with the deck. */
+    static void refresh(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        AlarmManager am = c.getSystemService(AlarmManager.class);
+        PendingIntent alarm = broadcast(c, DUE, "alarm");
         am.cancel(alarm);
-        List<Card> list=cards(c);
-        boolean big=large(c)&&enabled(c)&&!list.isEmpty()&&list.get(0).due<=System.currentTimeMillis();
-        watch(c,big);
-        if(list.isEmpty() || !enabled(c)){nm.cancel(ID);return;}
-        Card card=list.get(0);
-        long now=System.currentTimeMillis();
-        if(card.due>now){
-            nm.cancel(ID);
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,card.due,alarm);
-            return;
-        }
-        boolean shown=card.token().equals(reveal);
-        String content=shown?card.back:card.front;
-        Notification.Builder n=new Notification.Builder(c,CHANNEL)
-            .setSmallIcon(R.drawable.wave).setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setContentTitle(shown?"Answer":"Recall • Think of the answer")
-            .setContentText(content).setStyle(new Notification.BigTextStyle().bigText(content))
-            .setOnlyAlertOnce(true).setShowWhen(false)
-            .setContentIntent(PendingIntent.getActivity(c,0,new Intent(c,Main.class)
-                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE))
-            .setDeleteIntent(action(c,"Later",card.token()));
-        if(shown){
-            for(String grade:new String[]{"Again","Good","Easy"}) n.addAction(button(c,card,grade));
-        } else {
-            n.addAction(button(c,card,"Reveal")).addAction(button(c,card,"Later"));
-        }
-        nm.notify(ID,n.build());
-        if(big && reveal==null && !(c instanceof Activity))showLocked(c);
-        // Retry an unanswered prompt tomorrow, even if the OS clears it.
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,now+(big?15*MIN:DAY),alarm);
+        List<Card> cards = Card.all(c);
+        Card card = cards.isEmpty() ? null : cards.get(0);
+        boolean due = card != null && card.isDue(), notify = enabled(c), large = large(c);
+        if (!due) quietUntil = 0;
+        if (due && large) Watcher.start(c);
+        else Watcher.stop();
+        if (due && notify) nm.notify(ID, notification(c, card));
+        else nm.cancel(ID);
+        if (card == null || !(notify || large)) return;
+        // Only an exact alarm may start the watcher while Recall is in the background.
+        if (!due && large && exact(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
+        else if (!due) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
+        // A recheck need not wake a sleeping phone. It arrives when the phone next wakes,
+        // even if the system has killed Recall and its watcher.
+        else am.setAndAllowWhileIdle(AlarmManager.RTC,
+            System.currentTimeMillis() + (large ? RECHECK : Logic.DAY), alarm);
     }
-    static void grade(Context c,Card card,String verb){
-        String stored=db(c).getString(card.id,null);
-        if(stored==null || Card.read(card.id,stored).due!=card.due)return;
-        long delay=60*MIN;
-        if(!verb.equals("Later")){
-            card.interval=days(card.interval,verb);
-            delay=card.interval==0?10*MIN:card.interval*DAY;
+
+    private static boolean exact(AlarmManager am) {
+        return Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
+    }
+
+    static Notification notification(Context c, Card card) {
+        boolean answer = card.token().equals(revealed);
+        String text = answer ? card.back : card.front;
+        Notification.Builder n = new Notification.Builder(c, CHANNEL)
+            .setSmallIcon(R.drawable.wave)
+            .setColor(Screen.TEAL)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentTitle(c.getString(answer ? R.string.answer : R.string.notification_title))
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            // LockCard may show above the keyguard. When unlocked it hands over to Review.
+            .setContentIntent(PendingIntent.getActivity(c, 0, new Intent(c, LockCard.class)
+                .putExtra(LockCard.TAPPED, true).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE))
+            .setDeleteIntent(broadcast(c, LATER, card.token()));
+        if (Build.VERSION.SDK_INT >= 31) n.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+        // Android shows at most three actions, so Hard is only on the card.
+        String[] actions = answer ? new String[]{"Again", "Good", "Easy"} : new String[]{REVEAL, LATER};
+        for (String action : actions) {
+            n.addAction(new Notification.Action.Builder(null, action, broadcast(c, action, card.token())).build());
         }
-        card.due=System.currentTimeMillis()+delay;
-        card.save(c);
+        return n.build();
+    }
+
+    private static PendingIntent broadcast(Context c, String action, String token) {
+        Intent i = new Intent(c, Reviews.class).setAction(action).setData(Uri.parse("recall://review/" + token));
+        return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** Keeps the card away until the next recheck after it was closed. */
+    static void quiet(Context c) {
+        quietUntil = SystemClock.elapsedRealtime() + RECHECK;
         refresh(c);
     }
-    @Override public void onReceive(Context c,Intent i){
-        String verb=i.getAction();
-        if(i.getData()==null || "Due".equals(verb)){refresh(c);return;}
-        List<Card> list=cards(c);
-        if(list.isEmpty())return;
-        Card card=list.get(0);
-        if(!i.getData().getPath().equals("/"+card.token()))return;
-        if("Reveal".equals(verb)) refresh(c,card.token());
-        else grade(c,card,verb);
+
+    /** Opens the card above the lock screen. Never turns the display on or dismisses the keyguard. */
+    static void showLocked(Context c) {
+        boolean large = large(c), locked = isLocked(c), quiet = SystemClock.elapsedRealtime() < quietUntil;
+        boolean due = Card.firstDue(c) != null;
+        Log.i("Recall", "Lock-screen card: on=" + large + " locked=" + locked + " quiet=" + quiet + " due=" + due);
+        if (large && locked && !quiet && due && !testing(c)) openLockCard(c, false);
+    }
+
+    private static void openLockCard(Context c, boolean demo) {
+        try {
+            c.startActivity(new Intent(c, LockCard.class).putExtra(LockCard.DEMO, demo)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        } catch (SecurityException e) {
+            Log.w("Recall", "Lock-screen card blocked, using the notification", e);
+        }
+    }
+
+    /** Shows a sample card through the same alarm and launch path as a real review. */
+    static void startTest(Context c) {
+        long now = System.currentTimeMillis();
+        prefs(c).edit().putString(TEST_RESULT, WAITING).putLong(TEST_TIME, now).apply();
+        c.getSystemService(AlarmManager.class)
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + 9000, broadcast(c, TEST, "test"));
+    }
+
+    /** Real cards wait, so that one cannot take the place of the test card. */
+    private static boolean testing(Context c) {
+        String result = prefs(c).getString(TEST_RESULT, "");
+        long age = System.currentTimeMillis() - prefs(c).getLong(TEST_TIME, 0);
+        return (WAITING.equals(result) || BLOCKED.equals(result)) && age >= 0 && age < Logic.MIN;
+    }
+
+    static void testResult(Context c, String result) {
+        prefs(c).edit().putString(TEST_RESULT, result).apply();
+    }
+
+    /** Applies a rating or Later. Returns false if this review was already handled elsewhere. */
+    static boolean grade(Context c, Card card, String action) {
+        Card stored = Card.load(c, card.id);
+        if (stored == null || stored.due != card.due) return false;
+        long delay = 60 * Logic.MIN;
+        if (!LATER.equals(action)) {
+            stored.interval = Logic.days(stored.interval, action);
+            delay = stored.interval == 0 ? 10 * Logic.MIN : stored.interval * Logic.DAY;
+        }
+        stored.due = System.currentTimeMillis() + delay;
+        stored.save(c);
+        refresh(c);
+        return true;
+    }
+
+    @Override public void onReceive(Context c, Intent i) {
+        String action = i.getAction();
+        if (TEST.equals(action)) {
+            // LockCard replaces "blocked" with "shown" once the card is really on screen.
+            testResult(c, isLocked(c) ? BLOCKED : UNLOCKED);
+            if (isLocked(c)) openLockCard(c, true);
+            return;
+        }
+        if (i.getData() == null || DUE.equals(action)) {
+            revealed = null;
+            refresh(c);
+            showLocked(c);
+            return;
+        }
+        List<String> token = i.getData().getPathSegments();
+        Card card = token.size() == 2 ? Card.load(c, token.get(0)) : null;
+        if (card == null || !String.valueOf(card.due).equals(token.get(1))) return;
+        if (REVEAL.equals(action)) {
+            revealed = card.token();
+            refresh(c);
+        } else {
+            grade(c, card, action);
+        }
     }
 }

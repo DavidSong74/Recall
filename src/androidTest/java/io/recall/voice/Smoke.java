@@ -1,55 +1,378 @@
 package io.recall.voice;
 
-import android.app.*;
-import android.content.*;
-import android.os.*;
-import android.speech.RecognizerIntent;
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.PowerManager;
+import android.os.SystemClock;
 import android.service.notification.StatusBarNotification;
-import java.util.*;
-import static io.recall.voice.Reviews.*;
+import android.speech.RecognizerIntent;
+import android.util.Log;
+import android.widget.LinearLayout;
+import java.io.FileInputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.function.BooleanSupplier;
 
+/**
+ * Whole-app test for an empty disposable emulator with the PIN 1234, notification
+ * permission and display-over-other-apps access. It locks and wakes the device itself.
+ */
 public class Smoke extends Instrumentation {
-    public void onCreate(Bundle args){super.onCreate(args);start();}
-    void check(boolean condition){if(!condition)throw new AssertionError();}
-    Notification current(){
-        for(StatusBarNotification item:getTargetContext().getSystemService(NotificationManager.class).getActiveNotifications())
-            if(item.getId()==ID)return item.getNotification();
-        throw new AssertionError("Missing notification");
+    private interface Step { void run() throws Exception; }
+
+    private Context c;
+    private final StringBuilder passed = new StringBuilder();
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        start();
     }
-    public void onStart(){
-        Bundle result=new Bundle();
+
+    @Override public void onStart() {
+        super.onStart();
+        c = getTargetContext();
+        Bundle result = new Bundle();
+        boolean owned = false;
         try {
-            Context c=getTargetContext();
-            check(cards(c).isEmpty());
-            check(Arrays.equals(Logic.parse("Front: red. Back: rouge"),new String[]{"red.","rouge"}));
-            check(Logic.parse("Question only")[1].isEmpty());
-            check(Logic.days(2,"Good")==5 && Logic.days(5,"Again")==0 && Logic.days(100,"Easy")==365);
-            Main a=(Main)startActivitySync(new Intent(c,Main.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            runOnMainSync(()->{
-                Intent speech=new Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS,
-                    new ArrayList<>(Collections.singletonList("Question, what is the capital of Australia? Answer, Canberra")));
-                a.onActivityResult(8,Activity.RESULT_OK,speech);
-                check(a.front.getText().toString().equals("what is the capital of Australia?"));
-                check(a.back.getText().toString().equals("Canberra"));
-                a.save();
-                a.finish();
-            });
-            check(cards(c).size()==1);
-            long end=System.currentTimeMillis()+120000;
-            while(c.getSystemService(NotificationManager.class).getActiveNotifications().length==0 && System.currentTimeMillis()<end)SystemClock.sleep(500);
-            Notification question=current();
-            check(question.extras.getCharSequence(Notification.EXTRA_TEXT).toString().contains("Australia"));
-            question.actions[0].actionIntent.send();
-            SystemClock.sleep(1500);
-            Notification answer=current();
-            check("Canberra".contentEquals(answer.extras.getCharSequence(Notification.EXTRA_TEXT)));
-            answer.actions[1].actionIntent.send();
-            SystemClock.sleep(1500);
-            Card card=cards(c).get(0);
-            check(card.interval==2 && card.due>System.currentTimeMillis()+Logic.DAY);
-            check(c.getSystemService(NotificationManager.class).getActiveNotifications().length==0);
-            result.putString("result","PASS: transcript, save, alarm, reveal, Good, reschedule");
-            finish(Activity.RESULT_OK,result);
-        }catch(Throwable e){result.putString("error",android.util.Log.getStackTraceString(e));finish(0,result);}
+            require(Card.db(c).getAll().isEmpty(), "Use an empty test installation");
+            owned = true;
+            Reviews.prefs(c).edit().putBoolean("large", true).commit();
+            require(Reviews.large(c) && Reviews.enabled(c), "Grant overlay and notification permissions");
+            step("dictate and save", this::dictateAndSave);
+            step("edit keeps schedule", this::editKeepsSchedule);
+            step("alarm and notification", this::alarmAndNotification);
+            step("unreadable card", this::unreadableCard);
+            step("backup", this::backup);
+            step("due while asleep", this::dueWhileAsleep);
+            step("due while in use", this::dueWhileInUse);
+            step("queue", this::queue);
+            step("graded elsewhere", this::gradedElsewhere);
+            step("close stays closed", this::closeStaysClosed);
+            step("test card", this::testCard);
+            step("unlocking does not open the app", this::unlockLeavesApp);
+            step("notification tap", this::notificationTap);
+            result.putString("result", "PASS:" + passed);
+        } catch (Throwable t) {
+            result.putString("error", "After" + passed + "\n" + Log.getStackTraceString(t));
+        } finally {
+            if (owned) clear();
+        }
+        finish(result.containsKey("error") ? Activity.RESULT_CANCELED : Activity.RESULT_OK, result);
+    }
+
+    private void step(String name, Step step) throws Exception {
+        clear();
+        step.run();
+        passed.append(" [").append(name).append(']');
+    }
+
+    private void clear() {
+        runOnMainSync(() -> {
+            Card.db(c).edit().clear().commit();
+            Reviews.refresh(c);
+        });
+    }
+
+    private void dictateAndSave() throws Exception {
+        unlock();
+        Editor e = open(new Intent(c, Editor.class));
+        runOnMainSync(() -> {
+            e.onActivityResult(Editor.SPEECH, Activity.RESULT_OK, new Intent().putStringArrayListExtra(
+                RecognizerIntent.EXTRA_RESULTS, new ArrayList<>(Arrays.asList(
+                    "Question zero minus five and sir -5", "Question, zero minus five? Answer, -5"))));
+            require(e.front.getText().toString().equals("zero minus five?"), "Front");
+            require(e.back.getText().toString().equals("-5"), "Back");
+            e.onActivityResult(Editor.SPEECH, Activity.RESULT_CANCELED, null);
+            require(e.back.getText().toString().equals("-5"), "Cancelled speech erased the draft");
+            e.save();
+            e.save();
+            require(e.isFinishing(), "Editor stayed open");
+        });
+        require(Card.all(c).size() == 1, "Not saved");
+        require(near(Card.all(c).get(0).due, Logic.MIN), "First review is not in a minute");
+    }
+
+    private void editKeepsSchedule() {
+        Card card = add("Old", "Answer", Logic.DAY, 7);
+        Editor e = open(new Intent(c, Editor.class).putExtra(Editor.ID, card.id));
+        runOnMainSync(() -> {
+            e.front.setText("New");
+            e.save();
+        });
+        Card saved = Card.load(c, card.id);
+        require(saved.front.equals("New") && saved.due == card.due && saved.interval == 7, "Edit changed the schedule");
+    }
+
+    private void alarmAndNotification() throws Exception {
+        Card card = add("Capital of Australia?", "Canberra", 6000, 0);
+        runOnMainSync(() -> Reviews.refresh(c));
+        require(current() == null, "Shown before it was due");
+        await("alarm", 20000, () -> current() != null);
+        require(text().equals("Capital of Australia?"), "Question");
+        current().actions[0].actionIntent.send();
+        await("reveal", 5000, () -> "Canberra".equals(text()));
+        runOnMainSync(() -> Reviews.refresh(c));
+        SystemClock.sleep(300);
+        require("Canberra".equals(text()), "Refresh hid the revealed answer");
+        Notification answer = current();
+        answer.actions[1].actionIntent.send();
+        await("grade", 5000, () -> current() == null);
+        Card saved = Card.load(c, card.id);
+        require(saved.interval == 2 && near(saved.due, 2 * Logic.DAY), "Good");
+        answer.actions[2].actionIntent.send();
+        SystemClock.sleep(700);
+        require(Card.load(c, card.id).interval == 2, "Stale button graded twice");
+    }
+
+    private void unreadableCard() {
+        Card good = add("Readable", "Yes", -1000, 0);
+        Card.db(c).edit().putString("broken", "[\"only\"").putInt("number", 4).commit();
+        require(Card.all(c).size() == 1 && Card.firstDue(c).id.equals(good.id), "Broken entry hid the deck");
+        Main main = open(new Intent(c, Main.class));
+        runOnMainSync(() -> {
+            require(main.list.getAdapter().getCount() == 3, "Expected header, one card and footer");
+            main.finish();
+        });
+        require(Card.db(c).contains("broken") && Card.db(c).contains("number"), "Broken entry was deleted");
+    }
+
+    private void backup() throws Exception {
+        Card card = add("Front", "Back", Logic.DAY, 9);
+        String file = Backup.export(Card.all(c));
+        require(Backup.merge(c, file) == 0, "Import duplicated a card");
+        Card.db(c).edit().clear().commit();
+        require(Backup.merge(c, file) == 1, "Import");
+        Card saved = Card.load(c, card.id);
+        require(saved.front.equals("Front") && saved.back.equals("Back") && saved.due == card.due && saved.interval == 9, "Round trip");
+        try {
+            Backup.merge(c, "{\"other\":1}");
+            throw new AssertionError("Accepted a foreign file");
+        } catch (org.json.JSONException expected) {
+            require(Card.all(c).size() == 1, "Foreign file changed the deck");
+        }
+    }
+
+    /** The card must open while the display is off and be the same one seen on waking. */
+    private void dueWhileAsleep() throws Exception {
+        ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
+        lock();
+        add("Asleep", "Yes", 6000, 0);
+        runOnMainSync(() -> Reviews.refresh(c));
+        LockCard card = (LockCard) monitor.waitForActivityWithTimeout(20000);
+        require(card != null, "Card did not open while asleep");
+        SystemClock.sleep(1500);
+        require(!awake(), "Card woke the display");
+        require(!card.isFinishing() && !card.isDestroyed(), "Card closed before anyone saw it");
+        wake();
+        await("card on wake", 5000, card::hasWindowFocus);
+        require(monitor.getHits() == 1, "Card was opened again");
+        require(Reviews.isLocked(c), "Keyguard dismissed");
+        removeMonitor(monitor);
+        runOnMainSync(card::finish);
+    }
+
+    /** Comes due with another app in front, then the phone is locked and woken. */
+    private void dueWhileInUse() throws Exception {
+        unlock();
+        shell("input keyevent KEYCODE_HOME");
+        ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
+        add("In use", "Yes", 6000, 0);
+        runOnMainSync(() -> Reviews.refresh(c));
+        await("alarm", 20000, () -> current() != null);
+        require((current().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0, "Watcher is not running");
+        require(monitor.getHits() == 0, "Card interrupted the unlocked phone");
+        lock();
+        SystemClock.sleep(1500);
+        wake();
+        LockCard card = (LockCard) monitor.waitForActivityWithTimeout(5000);
+        require(card != null, "Card missed the next wake");
+        await("card on wake", 5000, card::hasWindowFocus);
+        removeMonitor(monitor);
+        runOnMainSync(() -> card.rate("Good"));
+        await("watcher stopped", 5000, () -> current() == null);
+    }
+
+    private void queue() throws Exception {
+        Card[] cards = new Card[5];
+        for (int i = 0; i < 5; i++) cards[i] = add("Question " + i, "Answer " + i, i == 4 ? Logic.DAY : i - 10000, 0);
+        LockCard a = lockCard();
+        for (int i = 0; i < 4; i++) {
+            int index = i;
+            await("question " + i, 3000, () -> !a.busy && !a.answer && a.card.id.equals(cards[index].id));
+            runOnMainSync(() -> a.face.performClick());
+            await("flip", 3000, () -> !a.busy && a.answer);
+            runOnMainSync(() -> ((LinearLayout) a.face.getChildAt(a.face.getChildCount() - 1)).getChildAt(index).performClick());
+            Card saved = Card.load(c, cards[i].id);
+            require(saved.interval == Logic.days(0, Reviews.GRADES[i]) && !saved.isDue(), "Rating " + i);
+            require(Reviews.isLocked(c), "Keyguard dismissed");
+        }
+        await("close after the last due card", 3000, a::isFinishing);
+        require(Card.load(c, cards[4].id).due == cards[4].due, "Future card changed");
+    }
+
+    private void gradedElsewhere() throws Exception {
+        Card first = add("First", "1", -2000, 0), second = add("Second", "2", -1000, 0);
+        runOnMainSync(() -> Reviews.refresh(c));
+        LockCard a = lockCard();
+        await("notification", 3000, () -> "First".equals(text()));
+        current().actions[1].actionIntent.send();
+        await("next card", 3000, () -> !a.busy && a.card.id.equals(second.id));
+        require(near(Card.load(c, first.id).due, 60 * Logic.MIN), "Later");
+        await("notification", 3000, () -> "Second".equals(text()));
+        current().actions[1].actionIntent.send();
+        await("close", 3000, a::isFinishing);
+    }
+
+    private void closeStaysClosed() throws Exception {
+        add("Closed", "Yes", -1000, 0);
+        LockCard a = lockCard();
+        ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
+        runOnMainSync(a::close);
+        sleepDisplay();
+        wake();
+        SystemClock.sleep(1500);
+        require(monitor.getHits() == 0, "Card returned straight after it was closed");
+        require(current() != null, "Notification was lost");
+        removeMonitor(monitor);
+    }
+
+    private void testCard() throws Exception {
+        add("Real", "Card", Logic.DAY, 3);
+        add("Due", "Card", -1000, 3);
+        runOnMainSync(() -> Reviews.refresh(c));
+        String before = Card.db(c).getAll().toString();
+        ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
+        runOnMainSync(() -> Reviews.startTest(c));
+        lock();
+        LockCard card = (LockCard) monitor.waitForActivityWithTimeout(25000);
+        require(card != null && card.demo, "Test card did not open");
+        wake();
+        SystemClock.sleep(1000);
+        require(card.demo && !card.isDestroyed(), "A real card replaced the test card");
+        await("result", 5000, () -> Reviews.SHOWN.equals(Reviews.prefs(c).getString(Reviews.TEST_RESULT, "")));
+        runOnMainSync(() -> card.rate("Easy"));
+        require(card.isFinishing() && Card.db(c).getAll().toString().equals(before), "Test card changed the deck");
+        removeMonitor(monitor);
+    }
+
+    private void unlockLeavesApp() throws Exception {
+        add("Due", "Yes", -1000, 0);
+        LockCard a = lockCard();
+        ActivityMonitor review = addMonitor(Review.class.getName(), null, false);
+        unlock();
+        await("close on unlock", 5000, a::isFinishing);
+        SystemClock.sleep(700);
+        require(review.getHits() == 0, "Unlocking opened the app");
+        removeMonitor(review);
+    }
+
+    private void notificationTap() throws Exception {
+        unlock();
+        add("Due", "Yes", -1000, 0);
+        runOnMainSync(() -> Reviews.refresh(c));
+        Activity home = open(new Intent(c, Main.class));
+        ActivityMonitor review = addMonitor(Review.class.getName(), null, false);
+        await("notification", 3000, () -> current() != null);
+        Intent tap = new Intent(c, LockCard.class).putExtra(LockCard.TAPPED, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        runOnMainSync(() -> home.startActivity(tap));
+        Activity opened = review.waitForActivityWithTimeout(5000);
+        require(opened != null && !(opened instanceof LockCard), "Tap did not open the review");
+        removeMonitor(review);
+        runOnMainSync(() -> {
+            opened.finish();
+            home.finish();
+        });
+    }
+
+    private void require(boolean ok, String reason) {
+        if (!ok) throw new AssertionError(reason);
+    }
+
+    private void await(String what, long timeout, BooleanSupplier ready) {
+        long end = SystemClock.uptimeMillis() + timeout;
+        while (!ready.getAsBoolean()) {
+            require(SystemClock.uptimeMillis() < end, "Timed out: " + what);
+            SystemClock.sleep(50);
+        }
+    }
+
+    private boolean near(long due, long delay) {
+        return Math.abs(due - System.currentTimeMillis() - delay) < 10000;
+    }
+
+    private Card add(String front, String back, long delay, int interval) {
+        Card card = new Card(front, back);
+        card.due = System.currentTimeMillis() + delay;
+        card.interval = interval;
+        card.save(c);
+        return card;
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T extends Activity> T open(Intent intent) {
+        return (T) startActivitySync(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    private LockCard lockCard() throws Exception {
+        lock();
+        wake();
+        LockCard a = open(new Intent(c, LockCard.class));
+        await("card on screen", 5000, a::hasWindowFocus);
+        return a;
+    }
+
+    private Notification current() {
+        for (StatusBarNotification n : c.getSystemService(NotificationManager.class).getActiveNotifications()) {
+            if (n.getId() == Reviews.ID) return n.getNotification();
+        }
+        return null;
+    }
+
+    private String text() {
+        Notification n = current();
+        return n == null ? null : String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TEXT));
+    }
+
+    private boolean awake() {
+        return c.getSystemService(PowerManager.class).isInteractive();
+    }
+
+    private void shell(String command) throws Exception {
+        try (ParcelFileDescriptor out = getUiAutomation().executeShellCommand(command);
+             FileInputStream in = new FileInputStream(out.getFileDescriptor())) {
+            byte[] part = new byte[1024];
+            while (in.read(part) > 0) { /* Wait for the command to end. */ }
+        }
+    }
+
+    private void sleepDisplay() throws Exception {
+        shell("input keyevent KEYCODE_SLEEP");
+        await("sleep", 5000, () -> !awake());
+    }
+
+    private void lock() throws Exception {
+        sleepDisplay();
+        await("lock", 10000, () -> Reviews.isLocked(c));
+    }
+
+    private void wake() throws Exception {
+        shell("input keyevent KEYCODE_WAKEUP");
+        await("wake", 5000, this::awake);
+    }
+
+    private void unlock() throws Exception {
+        wake();
+        if (!Reviews.isLocked(c)) return;
+        shell("wm dismiss-keyguard");
+        SystemClock.sleep(1000);
+        shell("input text 1234");
+        shell("input keyevent KEYCODE_ENTER");
+        await("unlock; the emulator PIN must be 1234", 5000, () -> !Reviews.isLocked(c));
     }
 }
