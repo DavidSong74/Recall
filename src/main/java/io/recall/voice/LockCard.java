@@ -88,8 +88,15 @@ public class LockCard extends Review {
     }
 
     @Override void rate(String grade) {
-        if (demo) finish();
-        else super.rate(grade);
+        if (!demo) {
+            super.rate(grade);
+        } else if (!busy) {
+            // The sample is never saved. Carry on with any real cards that are due.
+            demo = false;
+            setIntent(new Intent(this, LockCard.class));
+            if ("Later".equals(grade)) finish();
+            else next();
+        }
     }
 
     @Override void close() {

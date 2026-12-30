@@ -12,7 +12,7 @@ On this Mac, double-click [Preview.command](Preview.command) to start the Recall
 
 1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type instead** skips dictation.
 2. Tap **Finish lock-screen setup** and allow each item. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
-3. Tap **Test on lock screen**, lock the phone, wait 20 seconds and wake it. Recall then tells you whether the card really appeared.
+3. Tap **Test on lock screen**, lock the phone, wait 20 seconds and wake it. Recall then tells you whether the card really appeared. Rating the sample moves on to any cards that are due.
 
 The first review is due one minute after saving. Tap a saved card to edit or delete it. Editing keeps its review date.
 

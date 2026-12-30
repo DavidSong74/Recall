@@ -171,7 +171,9 @@ public class Smoke extends Instrumentation {
         require(!card.isFinishing() && !card.isDestroyed(), "Card closed before anyone saw it");
         wake();
         await("card on wake", 5000, card::hasWindowFocus);
-        require(monitor.getHits() == 1, "Card was opened again");
+        // The watcher asks for the card again on waking, which must reuse the one already open.
+        SystemClock.sleep(1000);
+        require(card.hasWindowFocus() && !card.isFinishing(), "Card was replaced after waking");
         require(Reviews.isLocked(c), "Keyguard dismissed");
         removeMonitor(monitor);
         runOnMainSync(card::finish);
@@ -185,7 +187,7 @@ public class Smoke extends Instrumentation {
         add("In use", "Yes", 6000, 0);
         runOnMainSync(() -> Reviews.refresh(c));
         await("alarm", 20000, () -> current() != null);
-        require((current().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0, "Watcher is not running");
+        await("watcher", 5000, () -> current() != null && (current().flags & Notification.FLAG_FOREGROUND_SERVICE) != 0);
         require(monitor.getHits() == 0, "Card interrupted the unlocked phone");
         lock();
         SystemClock.sleep(1500);
@@ -244,7 +246,7 @@ public class Smoke extends Instrumentation {
 
     private void testCard() throws Exception {
         add("Real", "Card", Logic.DAY, 3);
-        add("Due", "Card", -1000, 3);
+        Card due = add("Due", "Card", -1000, 3);
         runOnMainSync(() -> Reviews.refresh(c));
         String before = Card.db(c).getAll().toString();
         ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
@@ -257,7 +259,12 @@ public class Smoke extends Instrumentation {
         require(card.demo && !card.isDestroyed(), "A real card replaced the test card");
         await("result", 5000, () -> Reviews.SHOWN.equals(Reviews.prefs(c).getString(Reviews.TEST_RESULT, "")));
         runOnMainSync(() -> card.rate("Easy"));
-        require(card.isFinishing() && Card.db(c).getAll().toString().equals(before), "Test card changed the deck");
+        await("real card after the test card", 3000, () -> !card.busy && !card.demo && card.card.id.equals(due.id));
+        require(!card.isFinishing() && !card.answer, "Real card did not start on its question");
+        require(Card.db(c).getAll().toString().equals(before), "Test card changed the deck");
+        runOnMainSync(() -> card.rate("Good"));
+        require(Card.load(c, due.id).interval == Logic.days(3, "Good"), "Real card was not rated");
+        await("close after the last due card", 3000, card::isFinishing);
         removeMonitor(monitor);
     }
 

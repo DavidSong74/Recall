@@ -56,6 +56,7 @@ public class Watcher extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        running = this; // A restart can reuse an instance that was about to stop.
         Card card = Card.firstDue(this);
         // Android requires a notification even if the card was graded before the service started.
         startForeground(Reviews.ID, Reviews.notification(this, card == null ? new Card("", "") : card));

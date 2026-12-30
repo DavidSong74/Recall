@@ -121,7 +121,8 @@ public class Review extends Screen {
         else next();
     }
 
-    private void next() {
+    /** Moves on to the earliest due card, or ends the review when none is left. */
+    void next() {
         Card next = Card.firstDue(this);
         if (next == null) {
             queueEmpty();
