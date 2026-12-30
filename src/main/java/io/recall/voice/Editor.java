@@ -16,15 +16,18 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.util.List;
+import java.util.Set;
 
 /** Creates a card from speech or typing, or edits a saved one without touching its schedule. */
 public class Editor extends Screen {
-    static final String ID = "id", SPEAK = "speak";
+    static final String ID = "id", SPEAK = "speak", FOLDER = "folder";
     static final int SPEECH = 8;
 
     EditText front, back;
     private TextView hint;
-    private boolean noSpeech;
+    private boolean noSpeech, spoken;
+    private String folder;
+    private LinearLayout folders;
     private Card card;
 
     @Override public void onCreate(Bundle state) {
@@ -36,17 +39,28 @@ public class Editor extends Screen {
             return;
         }
         boolean isNew = card == null;
+        spoken = getIntent().getBooleanExtra(SPEAK, false);
+        folder = state != null ? state.getString(FOLDER) : isNew ? startFolder() : card.folder;
 
         LinearLayout page = column();
         page.setPadding(dp(20), dp(20), dp(20), dp(24));
         label(page, getString(isNew ? R.string.new_card : R.string.edit_card), 28, INK, true, 0);
-        hint = label(page, getString(isNew ? R.string.hint_new : R.string.hint_edit), 15, MUTED, false, 4);
+        hint = label(page, getString(isNew ? R.string.hint_new : card.archived ? R.string.hint_archived : R.string.hint_edit), 15, MUTED, false, 4);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         front = field(page, R.string.question, 101);
         back = field(page, R.string.answer, 102);
+        label(page, getString(R.string.folder), 14, TEAL, true, 20);
+        folders = chips(page, 6);
+        drawFolders();
         button(page, isNew ? R.string.save : R.string.save_changes, TEAL, WHITE, 24, this::save);
-        if (isNew) button(page, R.string.dictate_again, NONE, TEAL, 4, this::confirmSpeak);
-        else button(page, R.string.delete, NONE, 0xff8c3426, 4, this::delete);
+        if (isNew) {
+            button(page, R.string.save_another, MINT, INK, 10, this::saveAndAddAnother);
+            button(page, R.string.dictate_again, NONE, TEAL, 4, this::confirmSpeak);
+        } else {
+            button(page, card.archived ? R.string.restore_card : R.string.archive_card, MINT, INK, 10,
+                () -> { if (store(!card.archived)) finish(); });
+            button(page, R.string.delete, NONE, RED, 4, this::delete);
+        }
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundColor(PAPER);
@@ -66,6 +80,35 @@ public class Editor extends Screen {
             getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
         }
+    }
+
+    /** The folder being viewed on Home, or else the last one used if it still exists. */
+    private String startFolder() {
+        String shown = getIntent().getStringExtra(FOLDER);
+        if (shown != null) return shown;
+        String last = Reviews.prefs(this).getString(FOLDER, "");
+        return Card.folders(Card.all(this)).contains(last) ? last : "";
+    }
+
+    private void drawFolders() {
+        folders.removeAllViews();
+        Set<String> names = Card.folders(Card.all(this));
+        if (!folder.isEmpty()) names.add(folder);
+        chip(folders, getString(R.string.no_folder), folder.isEmpty(), () -> choose(""));
+        for (String name : names) {
+            chip(folders, name, name.equals(folder), () -> choose(name));
+        }
+        chip(folders, getString(R.string.new_folder_chip), false, () -> newFolder(this::choose));
+    }
+
+    private void choose(String name) {
+        folder = name;
+        drawFolders();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putString(FOLDER, folder);
     }
 
     private EditText field(LinearLayout page, int name, int id) {
@@ -90,7 +133,8 @@ public class Editor extends Screen {
 
     private boolean changed() {
         return !text(front).equals(card == null ? "" : card.front.trim())
-            || !text(back).equals(card == null ? "" : card.back.trim());
+            || !text(back).equals(card == null ? "" : card.back.trim())
+            || card != null && !folder.equals(card.folder);
     }
 
     private void confirmSpeak() {
@@ -101,6 +145,7 @@ public class Editor extends Screen {
 
     private void speak() {
         noSpeech = false;
+        spoken = true;
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
@@ -136,22 +181,45 @@ public class Editor extends Screen {
     }
 
     void save() {
-        if (isFinishing()) return;
+        if (isFinishing() || !store(card != null && card.archived)) return;
+        if (card == null) toast(savedMessage());
+        finish();
+    }
+
+    /** Keeps the folder and goes straight on in the same way, by voice or keyboard. */
+    void saveAndAddAnother() {
+        if (!store(false)) return;
+        front.setText("");
+        back.setText("");
+        front.requestFocus();
+        hint.setText(savedMessage());
+        drawFolders();
+        if (spoken && !noSpeech) speak();
+    }
+
+    private int savedMessage() {
+        return Reviews.enabled(this) || Reviews.large(this) ? R.string.saved : R.string.saved_no_reminders;
+    }
+
+    /** Saves both sides and the folder without touching the schedule. Returns false if a side is empty. */
+    private boolean store(boolean archived) {
         String f = text(front), b = text(back);
         if (f.isEmpty() || b.isEmpty()) {
             hint.setText(R.string.both_sides);
             (f.isEmpty() ? front : back).requestFocus();
-            return;
+            return false;
         }
         // Read again: the card may have been graded from the notification while it was open here.
         Card saved = card == null ? null : Card.load(this, card.id);
         if (saved == null) saved = new Card(f, b);
         saved.front = f;
         saved.back = b;
+        saved.folder = folder;
+        saved.archived = archived;
         saved.save(this);
+        if (card == null) Reviews.prefs(this).edit().putString(FOLDER, folder).apply();
         Reviews.refresh(this);
-        if (card == null) toast(Reviews.enabled(this) || Reviews.large(this) ? R.string.saved : R.string.saved_no_reminders);
-        finish();
+        return true;
     }
 
     private void delete() {

@@ -1,6 +1,6 @@
 # Recall for Android
 
-Recall 1.2 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
+Recall 1.3 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
 
 ## Run the project
 
@@ -10,15 +10,23 @@ On this Mac, double-click [Preview.command](Preview.command) to start the Recall
 
 ## Use it
 
-1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type instead** skips dictation.
+1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type instead** skips dictation, and **Save and add another** goes straight on to the next card.
 2. Tap **Finish lock-screen setup** and allow each item. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
 3. Tap **Test on lock screen**, lock the phone, wait 20 seconds and wake it. Recall then tells you whether the card really appeared. Rating the sample moves on to any cards that are due.
 
-The first review is due one minute after saving. Tap a saved card to edit or delete it. Editing keeps its review date.
+The first review is due one minute after saving. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
+
+## Organise your deck
+
+- **Folders** are optional, and a card belongs to at most one. Choose or create one while making a card. New cards start in the folder you are viewing, or the last one you used. A folder disappears when its last card leaves.
+- **Press and hold** a card on the home screen, tap any others, then choose **Move**, **Archive** or **Delete**. To handle a whole folder, open it and use **Select all**.
+- **Archive** cards you have finished with. They keep their progress but never come up for review. Find them under **Archived**, where you can restore them. A card whose review date has passed is due again straight away.
+
+Reviews mix cards from every folder.
 
 ## Lock-screen card
 
-When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked.
+When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for about six seconds and returns to the answer.
 
 - **×** closes the card without rating it. It stays away for about 15 minutes, and the notification remains.
 - **Remind me in 1 hour** postpones the question and closes the card. Other due cards also stay away for about 15 minutes.

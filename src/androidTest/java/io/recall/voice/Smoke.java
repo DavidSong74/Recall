@@ -47,11 +47,15 @@ public class Smoke extends Instrumentation {
             step("dictate and save", this::dictateAndSave);
             step("edit keeps schedule", this::editKeepsSchedule);
             step("alarm and notification", this::alarmAndNotification);
+            step("add several", this::addSeveral);
+            step("organise", this::organise);
+            step("archived stays quiet", this::archivedStaysQuiet);
             step("unreadable card", this::unreadableCard);
             step("backup", this::backup);
             step("due while asleep", this::dueWhileAsleep);
             step("due while in use", this::dueWhileInUse);
             step("queue", this::queue);
+            step("undo", this::undo);
             step("graded elsewhere", this::gradedElsewhere);
             step("close stays closed", this::closeStaysClosed);
             step("test card", this::testCard);
@@ -130,6 +134,76 @@ public class Smoke extends Instrumentation {
         require(Card.load(c, card.id).interval == 2, "Stale button graded twice");
     }
 
+    private void addSeveral() throws Exception {
+        unlock();
+        Reviews.prefs(c).edit().remove("folder").commit();
+        Editor e = open(new Intent(c, Editor.class).putExtra(Editor.FOLDER, "Biology"));
+        runOnMainSync(() -> {
+            e.front.setText("One");
+            e.saveAndAddAnother();
+            require(Card.all(c).isEmpty() && !e.isFinishing(), "Saved half a card");
+            e.back.setText("1");
+            e.saveAndAddAnother();
+            require(!e.isFinishing() && e.front.length() == 0 && e.back.length() == 0, "Not ready for another card");
+            e.front.setText("Two");
+            e.back.setText("2");
+            e.save();
+        });
+        require(Card.all(c).size() == 2 && Card.folders(Card.all(c)).toString().equals("[Biology]"), "Folder not kept");
+        Editor next = open(new Intent(c, Editor.class));
+        runOnMainSync(() -> {
+            next.front.setText("Three");
+            next.back.setText("3");
+            next.save();
+        });
+        for (Card card : Card.all(c)) require(card.folder.equals("Biology"), "Last folder not remembered");
+    }
+
+    private void organise() {
+        Card a = add("A", "1", Logic.DAY, 5), b = add("B", "2", 2 * Logic.DAY, 6), other = add("C", "3", 3 * Logic.DAY, 7);
+        // Cards from before 1.3 have four fields.
+        Card.db(c).edit().putString(a.id, "[\"A\",\"1\"," + a.due + ",5]").commit();
+        require(Card.load(c, a.id).folder.isEmpty() && !Card.load(c, a.id).archived, "Old card");
+        Main main = open(new Intent(c, Main.class));
+        runOnMainSync(() -> {
+            main.selected.add(a.id);
+            main.selected.add(b.id);
+            main.moveTo("French");
+            require(main.selected.isEmpty(), "Selection kept");
+            main.show("French");
+            require(main.list.getAdapter().getCount() == 4, "Expected two cards in the folder");
+            main.selected.add(a.id);
+            main.setArchived(true);
+            require(main.list.getAdapter().getCount() == 3, "Archived card still in its folder");
+            main.show(Main.ARCHIVED);
+            require(main.list.getAdapter().getCount() == 3, "Archived card is not listed");
+            main.selected.add(a.id);
+            main.setArchived(false);
+            require(main.filter == null && main.list.getAdapter().getCount() == 5, "Empty archive still shown");
+            main.finish();
+        });
+        Card saved = Card.load(c, a.id);
+        require(saved.folder.equals("French") && !saved.archived && saved.due == a.due && saved.interval == 5, "Organising changed progress");
+        require(Card.load(c, other.id).folder.isEmpty(), "Moved the wrong card");
+    }
+
+    private void archivedStaysQuiet() throws Exception {
+        Card card = add("Archived", "Yes", -1000, 3);
+        runOnMainSync(() -> Reviews.refresh(c));
+        await("notification", 3000, () -> current() != null);
+        Notification old = current();
+        card.archived = true;
+        card.save(c);
+        runOnMainSync(() -> Reviews.refresh(c));
+        await("notification gone", 3000, () -> current() == null);
+        require(Card.firstDue(c) == null, "Archived card is due");
+        old.actions[1].actionIntent.send();
+        SystemClock.sleep(500);
+        require(Card.load(c, card.id).due == card.due, "Old button changed an archived card");
+        Card later = add("Later", "Yes", Logic.DAY, 0);
+        require(Card.firstActive(Card.all(c)).id.equals(later.id), "Archived card hides the next one");
+    }
+
     private void unreadableCard() {
         Card good = add("Readable", "Yes", -1000, 0);
         Card.db(c).edit().putString("broken", "[\"only\"").putInt("number", 4).commit();
@@ -144,12 +218,16 @@ public class Smoke extends Instrumentation {
 
     private void backup() throws Exception {
         Card card = add("Front", "Back", Logic.DAY, 9);
+        card.folder = "Biology";
+        card.archived = true;
+        card.save(c);
         String file = Backup.export(Card.all(c));
         require(Backup.merge(c, file) == 0, "Import duplicated a card");
         Card.db(c).edit().clear().commit();
         require(Backup.merge(c, file) == 1, "Import");
         Card saved = Card.load(c, card.id);
-        require(saved.front.equals("Front") && saved.back.equals("Back") && saved.due == card.due && saved.interval == 9, "Round trip");
+        require(saved.front.equals("Front") && saved.back.equals("Back") && saved.due == card.due && saved.interval == 9
+            && saved.folder.equals("Biology") && saved.archived, "Round trip");
         try {
             Backup.merge(c, "{\"other\":1}");
             throw new AssertionError("Accepted a foreign file");
@@ -214,8 +292,30 @@ public class Smoke extends Instrumentation {
             require(saved.interval == Logic.days(0, Reviews.GRADES[i]) && !saved.isDue(), "Rating " + i);
             require(Reviews.isLocked(c), "Keyguard dismissed");
         }
-        await("close after the last due card", 3000, a::isFinishing);
+        require(a.done && !a.isFinishing(), "No chance to undo the last rating");
+        await("close after the last due card", 9000, a::isFinishing);
         require(Card.load(c, cards[4].id).due == cards[4].due, "Future card changed");
+    }
+
+    private void undo() throws Exception {
+        Card first = add("First", "1", -2000, 6), second = add("Second", "2", -1000, 0);
+        LockCard a = lockCard();
+        runOnMainSync(() -> a.rate("Easy"));
+        await("second card", 3000, () -> !a.busy && a.card.id.equals(second.id));
+        runOnMainSync(a::undo);
+        await("first card again", 3000, () -> !a.busy && a.card.id.equals(first.id) && a.answer);
+        Card saved = Card.load(c, first.id);
+        require(saved.due == first.due && saved.interval == 6, "Undo did not restore the schedule");
+        runOnMainSync(() -> a.rate("Good"));
+        await("second card", 3000, () -> !a.busy && a.card.id.equals(second.id));
+        runOnMainSync(() -> a.rate("Again"));
+        require(a.done, "Expected the finished state");
+        runOnMainSync(a::undo);
+        await("last card again", 3000, () -> !a.busy && !a.done && a.card.id.equals(second.id));
+        SystemClock.sleep(Review.UNDO_TIME + 500);
+        require(!a.isFinishing() && Card.load(c, second.id).isDue(), "Card closed after undo");
+        require(Card.load(c, first.id).interval == 15 && Reviews.isLocked(c), "Second rating");
+        runOnMainSync(a::finish);
     }
 
     private void gradedElsewhere() throws Exception {
@@ -264,7 +364,7 @@ public class Smoke extends Instrumentation {
         require(Card.db(c).getAll().toString().equals(before), "Test card changed the deck");
         runOnMainSync(() -> card.rate("Good"));
         require(Card.load(c, due.id).interval == Logic.days(3, "Good"), "Real card was not rated");
-        await("close after the last due card", 3000, card::isFinishing);
+        await("close after the last due card", 9000, card::isFinishing);
         removeMonitor(monitor);
     }
 
@@ -327,9 +427,16 @@ public class Smoke extends Instrumentation {
     }
 
     private LockCard lockCard() throws Exception {
+        // The watcher may open the card first, so accept whichever launch creates it.
+        ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
         lock();
+        SystemClock.sleep(1000); // Android stalls for seconds if woken in the middle of going to sleep.
         wake();
-        LockCard a = open(new Intent(c, LockCard.class));
+        c.startActivity(new Intent(c, LockCard.class)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+        LockCard a = (LockCard) monitor.waitForActivityWithTimeout(5000);
+        removeMonitor(monitor);
+        require(a != null, "Lock card did not open");
         await("card on screen", 5000, a::hasWindowFocus);
         return a;
     }

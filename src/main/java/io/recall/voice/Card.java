@@ -9,17 +9,24 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
-/** One flashcard, stored under its ID as a JSON array: front, back, due time in ms, interval in days. */
+/** One flashcard, stored under its ID as a JSON array: front, back, due time in ms, interval in days,
+ * folder name, archived. Cards saved before 1.3 have only the first four. */
 final class Card {
-    static final int MAX_TEXT = 500;
+    static final int MAX_TEXT = 500, MAX_FOLDER = 40;
 
     String id = UUID.randomUUID().toString();
     String front;
     String back;
     long due = System.currentTimeMillis() + Logic.MIN;
     int interval;
+    /** Empty when the card is in no folder. Folders exist only while a card names them. */
+    String folder = "";
+    /** Archived cards keep their progress but never come up for review. */
+    boolean archived;
 
     Card(String front, String back) {
         this.front = front;
@@ -38,6 +45,8 @@ final class Card {
             card.id = id;
             card.due = a.getLong(2);
             card.interval = Math.max(0, Math.min(Logic.MAX_DAYS, a.getInt(3)));
+            card.folder = a.optString(4, "");
+            card.archived = a.optBoolean(5, false);
             return card;
         } catch (JSONException | ClassCastException | NullPointerException e) {
             Log.w("Recall", "Skipping unreadable card " + id);
@@ -50,7 +59,7 @@ final class Card {
         return stored == null ? null : read(id, stored);
     }
 
-    /** Every readable card, earliest due first. */
+    /** Every readable card, archived ones included, earliest due first. */
     static List<Card> all(Context c) {
         List<Card> cards = new ArrayList<>();
         for (Map.Entry<String, ?> e : db(c).getAll().entrySet()) {
@@ -62,16 +71,28 @@ final class Card {
     }
 
     static Card firstDue(Context c) {
-        List<Card> cards = all(c);
-        return cards.isEmpty() || !cards.get(0).isDue() ? null : cards.get(0);
+        Card card = firstActive(all(c));
+        return card == null || !card.isDue() ? null : card;
+    }
+
+    /** The next card to review, now or later. */
+    static Card firstActive(List<Card> cards) {
+        for (Card card : cards) if (!card.archived) return card;
+        return null;
+    }
+
+    static Set<String> folders(List<Card> cards) {
+        Set<String> names = new TreeSet<>(String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()));
+        for (Card card : cards) if (!card.folder.isEmpty()) names.add(card.folder);
+        return names;
     }
 
     boolean isDue() {
-        return due <= System.currentTimeMillis();
+        return !archived && due <= System.currentTimeMillis();
     }
 
     JSONArray json() {
-        return new JSONArray().put(front).put(back).put(due).put(interval);
+        return new JSONArray().put(front).put(back).put(due).put(interval).put(folder).put(archived);
     }
 
     void save(Context c) {

@@ -30,8 +30,9 @@ final class Backup {
             String id = ids.next();
             Card card = Card.read(id, entries.get(id).toString());
             if (card == null || existing.containsKey(id) || !id.matches("[A-Za-z0-9-]{1,64}")) continue;
-            card.front = clean(card.front);
-            card.back = clean(card.back);
+            card.front = clean(card.front, Card.MAX_TEXT);
+            card.back = clean(card.back, Card.MAX_TEXT);
+            card.folder = clean(card.folder, Card.MAX_FOLDER);
             if (card.front.isEmpty() || card.back.isEmpty()) continue;
             edit.putString(id, card.json().toString());
             added++;
@@ -40,8 +41,8 @@ final class Backup {
         return added;
     }
 
-    private static String clean(String text) {
+    private static String clean(String text, int max) {
         text = text.trim();
-        return text.length() > Card.MAX_TEXT ? text.substring(0, Card.MAX_TEXT) : text;
+        return text.length() > max ? text.substring(0, max) : text;
     }
 }

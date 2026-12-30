@@ -70,8 +70,7 @@ public class Reviews extends BroadcastReceiver {
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent alarm = broadcast(c, DUE, "alarm");
         am.cancel(alarm);
-        List<Card> cards = Card.all(c);
-        Card card = cards.isEmpty() ? null : cards.get(0);
+        Card card = Card.firstActive(Card.all(c));
         boolean due = card != null && card.isDue(), notify = enabled(c), large = large(c);
         if (!due) quietUntil = 0;
         if (due && large) Watcher.start(c);
@@ -99,7 +98,7 @@ public class Reviews extends BroadcastReceiver {
             .setSmallIcon(R.drawable.wave)
             .setColor(Screen.TEAL)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setContentTitle(c.getString(answer ? R.string.answer : R.string.notification_title))
+            .setContentTitle(answer ? card.front : c.getString(R.string.notification_title))
             .setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setOnlyAlertOnce(true)
@@ -167,7 +166,7 @@ public class Reviews extends BroadcastReceiver {
     /** Applies a rating or Later. Returns false if this review was already handled elsewhere. */
     static boolean grade(Context c, Card card, String action) {
         Card stored = Card.load(c, card.id);
-        if (stored == null || stored.due != card.due) return false;
+        if (stored == null || stored.archived || stored.due != card.due) return false;
         long delay = 60 * Logic.MIN;
         if (!LATER.equals(action)) {
             stored.interval = Logic.days(stored.interval, action);
@@ -177,6 +176,17 @@ public class Reviews extends BroadcastReceiver {
         stored.save(c);
         refresh(c);
         return true;
+    }
+
+    /** Puts a card back to before a rating, unless it has been reviewed again since. */
+    static Card undo(Context c, Card before, long ratedDue) {
+        Card stored = Card.load(c, before.id);
+        if (stored == null || stored.archived || stored.due != ratedDue) return null;
+        stored.due = before.due;
+        stored.interval = before.interval;
+        stored.save(c);
+        refresh(c);
+        return stored;
     }
 
     @Override public void onReceive(Context c, Intent i) {
@@ -195,7 +205,7 @@ public class Reviews extends BroadcastReceiver {
         }
         List<String> token = i.getData().getPathSegments();
         Card card = token.size() == 2 ? Card.load(c, token.get(0)) : null;
-        if (card == null || !String.valueOf(card.due).equals(token.get(1))) return;
+        if (card == null || card.archived || !String.valueOf(card.due).equals(token.get(1))) return;
         if (REVEAL.equals(action)) {
             revealed = card.token();
             refresh(c);

@@ -1,6 +1,7 @@
 package io.recall.voice;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -10,17 +11,23 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.provider.Settings;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.util.function.Consumer;
 
 /** Colours and view helpers shared by every screen. */
 abstract class Screen extends Activity {
-    static final int INK = 0xff103932, TEAL = 0xff07584f, MUTED = 0xff506961, MINT = 0xffc0f4d4;
+    static final int INK = 0xff103932, TEAL = 0xff07584f, MUTED = 0xff506961, MINT = 0xffc0f4d4, RED = 0xff8c3426;
     static final int PAPER = 0xfff4f6ef, WHITE = Color.WHITE;
     static final int NONE = Color.TRANSPARENT;
 
@@ -87,6 +94,58 @@ abstract class Screen extends Activity {
         v.setBackground(ripple(fill, 16));
         v.setOnClickListener(x -> click.run());
         return add(parent, v, gap);
+    }
+
+    /** A row of choices that scrolls sideways. */
+    LinearLayout chips(LinearLayout parent, int gap) {
+        LinearLayout row = new LinearLayout(this);
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        scroll.addView(row);
+        add(parent, scroll, gap);
+        return row;
+    }
+
+    /** A selected chip scrolls into view. */
+    void chip(LinearLayout row, CharSequence text, boolean selected, Runnable click) {
+        Button v = new Button(this);
+        style(v, text, 15, selected ? WHITE : TEAL, true);
+        v.setAllCaps(false);
+        v.setStateListAnimator(null);
+        v.setMinWidth(dp(48));
+        v.setMinimumWidth(0);
+        v.setMinHeight(dp(48));
+        v.setPadding(dp(16), 0, dp(16), 0);
+        v.setBackground(ripple(selected ? TEAL : WHITE, 24));
+        v.setSelected(selected);
+        v.setOnClickListener(x -> click.run());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.setMarginEnd(dp(8));
+        row.addView(v, p);
+        if (selected) v.post(() -> ((View) row.getParent()).scrollTo(Math.max(0, v.getLeft() - dp(60)), 0));
+    }
+
+    /** Asks for a folder name. Reuses an existing folder that differs only in capitals. */
+    void newFolder(Consumer<String> chosen) {
+        EditText name = new EditText(this);
+        name.setHint(R.string.folder_name);
+        name.setSingleLine();
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Card.MAX_FOLDER)});
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        add(box, name, 0);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.new_folder).setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.create, (d, w) -> {
+                String text = name.getText().toString().trim();
+                for (String folder : Card.folders(Card.all(this))) if (folder.equalsIgnoreCase(text)) text = folder;
+                if (!text.isEmpty()) chosen.accept(text);
+            }).create();
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.show();
+        name.requestFocus();
     }
 
     /** Keeps scrolling content clear of the system bars, camera cutout and keyboard. */

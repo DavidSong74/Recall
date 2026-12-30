@@ -1,9 +1,15 @@
 package io.recall.voice;
 
 import android.content.SharedPreferences;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -12,10 +18,18 @@ import android.widget.TextView;
 /** Works through the due cards one at a time: question, flip, rate, next. */
 public class Review extends Screen {
     private static final String TOKEN = "token", ANSWER = "answer";
+    static final int UNDO_TIME = 6000;
 
     Card card;
     boolean answer, busy;
     LinearLayout page, face;
+    Button later, undo;
+    /** All cards are rated and only Undo is left on screen. */
+    boolean done;
+    private Card before;
+    private long ratedDue;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable forget = this::forgetRating;
     ScrollView scroll;
     // Grading from the notification or editing in the app must not leave an old card on screen.
     private final SharedPreferences.OnSharedPreferenceChangeListener changes = (deck, id) -> sync();
@@ -38,12 +52,15 @@ public class Review extends Screen {
         face.setElevation(dp(6));
         face.setPadding(dp(14), dp(10), dp(14), dp(14));
         face.setOnClickListener(v -> flip());
+        face.setDefaultFocusHighlightEnabled(false); // It would draw square corners.
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
             Math.min(getResources().getDisplayMetrics().widthPixels - dp(36), dp(464)), ViewGroup.LayoutParams.WRAP_CONTENT);
         p.topMargin = dp(28);
         page.addView(face, p);
         drawFace();
-        button(page, R.string.later, NONE, pageText(), 12, () -> rate("Later"));
+        later = button(page, R.string.later, NONE, pageText(), 12, () -> rate("Later"));
+        undo = button(page, R.string.undo, NONE, pageText(), 0, this::undo);
+        undo.setVisibility(View.INVISIBLE);
 
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -76,6 +93,11 @@ public class Review extends Screen {
         super.onStop();
     }
 
+    @Override protected void onDestroy() {
+        handler.removeCallbacks(forget);
+        super.onDestroy();
+    }
+
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if (card == null) return;
@@ -83,11 +105,15 @@ public class Review extends Screen {
         state.putBoolean(ANSWER, answer);
     }
 
-    /** Replaces the card if it was graded, edited or deleted elsewhere. */
+    /** Replaces the card if it was graded, edited, archived or deleted elsewhere. */
     void sync() {
         if (busy || isFinishing()) return;
+        if (done) {
+            if (Card.firstDue(this) != null) next();
+            return;
+        }
         Card stored = Card.load(this, card.id);
-        if (stored == null || stored.due != card.due) {
+        if (stored == null || stored.archived || stored.due != card.due) {
             next();
         } else if (!stored.front.equals(card.front) || !stored.back.equals(card.back)) {
             card = stored;
@@ -96,7 +122,7 @@ public class Review extends Screen {
     }
 
     void flip() {
-        if (busy) return;
+        if (busy || done) return;
         busy = true;
         face.animate().rotationY(90).setDuration(120).withEndAction(() -> {
             answer = !answer;
@@ -114,23 +140,79 @@ public class Review extends Screen {
     }
 
     void rate(String grade) {
-        if (busy) return;
+        if (busy || done) return;
         busy = true;
-        Reviews.grade(this, card, grade);
-        if ("Later".equals(grade)) close();
-        else next();
+        Card old = Card.load(this, card.id);
+        boolean graded = Reviews.grade(this, card, grade);
+        if ("Later".equals(grade)) {
+            close();
+            return;
+        }
+        if (graded) offerUndo(old, grade);
+        next();
+    }
+
+    private void offerUndo(Card old, String grade) {
+        before = old;
+        ratedDue = Card.load(this, old.id).due;
+        undo.setText(getString(R.string.undo_grade, grade));
+        undo.setVisibility(View.VISIBLE);
+        int wait = UNDO_TIME;
+        if (Build.VERSION.SDK_INT >= 29) {
+            wait = getSystemService(AccessibilityManager.class)
+                .getRecommendedTimeoutMillis(wait, AccessibilityManager.FLAG_CONTENT_CONTROLS);
+        }
+        handler.removeCallbacks(forget);
+        handler.postDelayed(forget, wait);
+    }
+
+    private void forgetRating() {
+        before = null;
+        undo.setVisibility(View.INVISIBLE);
+        if (done) finish();
+    }
+
+    /** Returns to the answer, so the right rating is one tap away. */
+    void undo() {
+        if (busy || before == null) return;
+        busy = true;
+        Card restored = Reviews.undo(this, before, ratedDue);
+        done = false;
+        handler.removeCallbacks(forget);
+        forgetRating();
+        if (restored == null) next();
+        else show(restored, true);
     }
 
     /** Moves on to the earliest due card, or ends the review when none is left. */
     void next() {
         Card next = Card.firstDue(this);
         if (next == null) {
-            queueEmpty();
+            if (before == null) queueEmpty();
+            else showDone();
             return;
         }
+        show(next, false);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void showDone() {
+        busy = false;
+        done = true;
+        later.setVisibility(View.GONE);
+        face.removeAllViews();
+        header("");
+        body(getString(R.string.all_done));
+        face.announceForAccessibility(getString(R.string.all_done));
+        scroll.scrollTo(0, 0);
+    }
+
+    private void show(Card next, boolean flipped) {
         busy = true;
+        done = false;
+        later.setVisibility(View.VISIBLE);
         card = next;
-        answer = false;
+        answer = flipped;
         drawFace();
         announce();
         scroll.scrollTo(0, 0);
@@ -147,22 +229,35 @@ public class Review extends Screen {
     private void drawFace() {
         face.removeAllViews();
         face.setBackground(box(0xfffafff8, 28));
+        header(getString(answer ? R.string.answer : R.string.question));
+        if (answer) {
+            TextView question = label(face, card.front, 15, MUTED, false, 0);
+            question.setGravity(Gravity.CENTER);
+            question.setPadding(dp(10), 0, dp(10), dp(4));
+            question.setMaxLines(3);
+            question.setEllipsize(TextUtils.TruncateAt.END);
+        }
+        body(answer ? card.back : card.front);
+        if (answer) drawRatings();
+        else button(face, R.string.show_answer, MINT, TEAL, 0, this::flip).setMinHeight(dp(68)); // As tall as the ratings.
+    }
+
+    private void header(CharSequence title) {
         LinearLayout header = add(face, new LinearLayout(this), 0);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView side = label(header, getString(answer ? R.string.answer : R.string.question), 14, TEAL, true, 0);
+        TextView side = label(header, title, 14, TEAL, true, 0);
         side.setPadding(dp(10), 0, 0, 0);
         Button close = button(header, R.string.close_symbol, NONE, MUTED, 0, this::close);
         close.setTextSize(24);
         close.setContentDescription(getString(R.string.close));
         close.setLayoutParams(new LinearLayout.LayoutParams(dp(52), ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
 
-        String content = answer ? card.back : card.front;
+    private void body(String content) {
         TextView body = label(face, content, content.length() > 90 ? 20 : content.length() > 40 ? 25 : 30, INK, true, 0);
         body.setGravity(Gravity.CENTER);
-        body.setMinHeight(dp(150));
+        body.setMinHeight(dp(answer && !done ? 126 : 150));
         body.setPadding(dp(10), dp(8), dp(10), dp(20));
-        if (answer) drawRatings();
-        else button(face, R.string.show_answer, MINT, TEAL, 0, this::flip).setMinHeight(dp(68)); // As tall as the ratings.
     }
 
     private void drawRatings() {
