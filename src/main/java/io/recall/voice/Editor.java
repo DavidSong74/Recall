@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.speech.RecognizerIntent;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Spanned;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.EditText;
@@ -119,11 +120,17 @@ public class Editor extends Screen {
         v.setTextSize(18);
         v.setTextColor(INK);
         v.setMinHeight(dp(56));
-        v.setMaxLines(6);
+        v.setTypeface(getResources().getFont(R.font.manrope_medium));
         v.setPadding(dp(16), dp(14), dp(16), dp(14));
         v.setBackground(box(WHITE, 16));
         v.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
-        v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Card.MAX_TEXT)});
+        v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(Card.MAX_TEXT) {
+            @Override public CharSequence filter(CharSequence in, int start, int end, Spanned text, int from, int to) {
+                CharSequence kept = super.filter(in, start, end, text, from, to);
+                if (kept != null) hint.setText(R.string.limit);
+                return kept;
+            }
+        }});
         return add(page, v, 6);
     }
 
@@ -217,7 +224,7 @@ public class Editor extends Screen {
         saved.folder = folder;
         saved.archived = archived;
         saved.save(this);
-        if (card == null) Reviews.prefs(this).edit().putString(FOLDER, folder).apply();
+        if (card == null) Reviews.prefs(this).edit().putString(FOLDER, folder).putString(Reviews.NEWEST, saved.id).apply();
         Reviews.refresh(this);
         return true;
     }

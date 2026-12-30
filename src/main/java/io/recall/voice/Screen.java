@@ -6,7 +6,6 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
@@ -70,11 +69,11 @@ abstract class Screen extends Activity {
         return v;
     }
 
-    private void style(TextView v, CharSequence text, int size, int color, boolean bold) {
+    void style(TextView v, CharSequence text, int size, int color, boolean bold) {
         v.setText(text);
         v.setTextSize(size);
         v.setTextColor(color);
-        v.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+        v.setTypeface(getResources().getFont(bold ? R.font.manrope_bold : R.font.manrope_medium));
     }
 
     TextView label(LinearLayout parent, CharSequence text, int size, int color, boolean bold, int gap) {

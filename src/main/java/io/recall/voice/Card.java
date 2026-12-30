@@ -21,7 +21,7 @@ final class Card {
     String id = UUID.randomUUID().toString();
     String front;
     String back;
-    long due = System.currentTimeMillis() + Logic.MIN;
+    long due = System.currentTimeMillis() + Logic.FIRST_REVIEW;
     int interval;
     /** Empty when the card is in no folder. Folders exist only while a card names them. */
     String folder = "";
@@ -73,6 +73,12 @@ final class Card {
     static Card firstDue(Context c) {
         Card card = firstActive(all(c));
         return card == null || !card.isDue() ? null : card;
+    }
+
+    static int countDue(Context c) {
+        int due = 0;
+        for (Card card : all(c)) if (card.isDue()) due++;
+        return due;
     }
 
     /** The next card to review, now or later. */

@@ -1,6 +1,6 @@
 # Recall for Android
 
-Recall 1.3 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
+Recall 1.4 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
 
 ## Run the project
 
@@ -12,9 +12,9 @@ On this Mac, double-click [Preview.command](Preview.command) to start the Recall
 
 1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type instead** skips dictation, and **Save and add another** goes straight on to the next card.
 2. Tap **Finish lock-screen setup** and allow each item. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
-3. Tap **Test on lock screen**, lock the phone, wait 20 seconds and wake it. Recall then tells you whether the card really appeared. Rating the sample moves on to any cards that are due.
+3. Tap **Test on lock screen**, then turn the screen off and on again. Your newest card should be there straight away. Test ratings are not saved, and rating it moves on to any cards that are due. Setup then tells you whether the card really appeared.
 
-The first review is due one minute after saving. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
+The first review is due ten minutes after saving, so that you have to remember it. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
 
 ## Organise your deck
 
@@ -26,10 +26,10 @@ Reviews mix cards from every folder.
 
 ## Lock-screen card
 
-When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for about six seconds and returns to the answer.
+When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for a few seconds and returns to the answer. The card shows how many are left, and long text scrolls above the buttons.
 
-- **×** closes the card without rating it. It stays away for about 15 minutes, and the notification remains.
-- **Remind me in 1 hour** postpones the question and closes the card. Other due cards also stay away for about 15 minutes.
+- **Not now** hides all cards for about 15 minutes without rating them. The notification remains.
+- **Remind me in 1 hour** postpones only that question. The next due card follows.
 - If a card comes due while you are using the phone, only the notification appears. The card follows when you next lock and wake it.
 
 The silent notification works without the large card. Expand it for **Reveal** and **Later**, then Again, Good or Easy. Android allows three buttons, so Hard is only on the card. Tapping it opens the review. Swiping it away postpones the question by an hour.
@@ -62,6 +62,10 @@ Intervals are rounded to days and capped at 365. Android may delay reviews to sa
 
 Cards stay on the phone in app preferences. Uninstalling or clearing storage erases them, so use **Export** to keep a copy. **Import** adds cards that are missing and never overwrites existing ones. Each side holds up to 500 characters. The installed speech service handles audio and may send it to its provider. Recall does not store recordings.
 
+## Font
+
+The app bundles [Manrope](https://github.com/googlefonts/manrope) under the [SIL Open Font License](src/main/assets/Manrope-OFL.txt).
+
 ## Code map
 
 All sources are in [src/main/java/io/recall/voice](src/main/java/io/recall/voice).
@@ -76,6 +80,6 @@ All sources are in [src/main/java/io/recall/voice](src/main/java/io/recall/voice
 | Reviews | Alarms, notification, launching and grading |
 | Watcher | Notices the phone being locked or woken, only while a card is due |
 | Card, Backup, Logic | Storage, JSON files, spoken dividers and intervals |
-| Screen | Shared colours and view helpers |
+| Screen, Fit | Shared colours and view helpers, and the page that keeps buttons on screen |
 
 [AGENT.md](AGENT.md) covers building, testing and behaviour to preserve.

@@ -1,6 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#07584F</item>
+        <item name="android:fontFamily">@font/manrope_medium</item>
         <item name="android:windowBackground">@color/paper</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@color/paper</item>
@@ -10,6 +11,7 @@
     </style>
     <style name="Lock" parent="@android:style/Theme.Material.Wallpaper.NoTitleBar">
         <item name="android:colorAccent">#07584F</item>
+        <item name="android:fontFamily">@font/manrope_medium</item>
         <item name="android:forceDarkAllowed" tools:targetApi="29">false</item>
     </style>
     <color name="paper">#F4F6EF</color>

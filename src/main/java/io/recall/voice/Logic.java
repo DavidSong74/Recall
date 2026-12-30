@@ -7,6 +7,8 @@ import java.util.regex.Pattern;
 final class Logic {
     static final long MIN = 60_000L;
     static final long DAY = 1440 * MIN;
+    /** Long enough that a new card has to be remembered, and that adding several is not interrupted. */
+    static final long FIRST_REVIEW = 10 * MIN;
     static final int MAX_DAYS = 365;
 
     private static final Pattern FRONT_PREFIX = Pattern.compile("(?i)^front\\b");

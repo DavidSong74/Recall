@@ -18,7 +18,8 @@ Recall is a native Android app written in Java. Open the repository root in Andr
 - Archived cards must never be scheduled, notified or graded. Archiving, restoring and moving must not change the due time or interval.
 - Undo restores the due time and interval from before the rating, unless the card has been reviewed again since.
 - LockCard must stay open when it is stopped with the display off. A card that comes due while the phone sleeps is stopped immediately, and staying open is what shows it on the next wake.
-- Watcher must be a foreground service, started by an exact alarm. Android freezes background apps, so a plain screen-on receiver misses cards that came due while the phone was in use. It runs only while a card is due.
+- Watcher must be a foreground service, started by an exact alarm. Android freezes background apps, so a plain screen-on receiver misses cards that came due while the phone was in use. It runs only while a card is due, or for a minute during a lock-screen test.
+- Keep the rating and Show answer buttons on screen for any text length. Only the text scrolls. Check 500 characters on both sides, an unbroken word, many short lines, landscape and font scale 2.0.
 - Never turn the display on. Unlocking must return to whatever the user was doing, not open Recall.
 - Use a disposable emulator for tests. Never clear a personal deck to satisfy a test precondition.
 
@@ -26,7 +27,7 @@ Recall is a native Android app written in Java. Open the repository root in Andr
 
 - `./gradlew testDebugUnitTest` covers dictation parsing and intervals.
 - `./gradlew lintDebug` should report no errors. It needs the network on first use.
-- [Smoke](src/androidTest/java/io/recall/voice/Smoke.java) covers the whole app in under two minutes. It locks and wakes the device itself. Use an empty disposable emulator with the PIN 1234, and replace SERIAL with its ID from adb devices.
+- [Smoke](src/androidTest/java/io/recall/voice/Smoke.java) covers the whole app in about two minutes. It locks and wakes the device itself. Use an empty disposable emulator with the PIN 1234, and replace SERIAL with its ID from adb devices.
 
       ./gradlew assembleDebug assembleDebugAndroidTest
       adb -s SERIAL shell locksettings set-pin 1234

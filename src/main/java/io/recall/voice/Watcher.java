@@ -12,17 +12,18 @@ import android.os.Looper;
 import android.util.Log;
 
 /**
- * Runs only while a card is due, using the due-card notification. Android freezes background apps,
+ * Runs only while a card is due, using the due-card notification, or for a minute during a lock-screen test. Android freezes background apps,
  * so without this a card that came due while the phone was in use would miss the next lock or wake.
  */
 public class Watcher extends Service {
     private static Watcher running;
 
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             // Give the keyguard a moment to appear after the display turns off.
             long delay = Intent.ACTION_SCREEN_OFF.equals(i.getAction()) ? 1000 : 250;
-            new Handler(Looper.getMainLooper()).postDelayed(() -> Reviews.showLocked(Watcher.this), delay);
+            handler.postDelayed(() -> Reviews.showLocked(Watcher.this), delay);
         }
     };
 
@@ -59,8 +60,10 @@ public class Watcher extends Service {
         running = this; // A restart can reuse an instance that was about to stop.
         Card card = Card.firstDue(this);
         // Android requires a notification even if the card was graded before the service started.
-        startForeground(Reviews.ID, Reviews.notification(this, card == null ? new Card("", "") : card));
-        if (card == null || !Reviews.large(this)) end();
+        startForeground(Reviews.ID, card == null ? Reviews.testNotification(this) : Reviews.notification(this, card));
+        boolean testing = Reviews.testing(this);
+        if (testing) handler.postDelayed(() -> Reviews.refresh(this), Logic.MIN + 1000);
+        if (card == null && !testing || !Reviews.large(this)) end();
         return START_NOT_STICKY;
     }
 

@@ -28,7 +28,9 @@ public class Reviews extends BroadcastReceiver {
 
     /** Outcome of the last lock-screen test, stored under this preference key. */
     static final String TEST_RESULT = "test", TEST_TIME = "testTime";
-    static final String WAITING = "waiting", UNLOCKED = "unlocked", BLOCKED = "blocked", UNSEEN = "unseen", SHOWN = "shown";
+    /** ID of the card made last, which the lock-screen test shows. */
+    static final String NEWEST = "newest";
+    static final String WAITING = "waiting", BLOCKED = "blocked", UNSEEN = "unseen", SHOWN = "shown";
 
     private static String revealed;
     private static long quietUntil;
@@ -73,7 +75,7 @@ public class Reviews extends BroadcastReceiver {
         Card card = Card.firstActive(Card.all(c));
         boolean due = card != null && card.isDue(), notify = enabled(c), large = large(c);
         if (!due) quietUntil = 0;
-        if (due && large) Watcher.start(c);
+        if (large && (due || testing(c))) Watcher.start(c);
         else Watcher.stop();
         if (due && notify) nm.notify(ID, notification(c, card));
         else nm.cancel(ID);
@@ -116,6 +118,12 @@ public class Reviews extends BroadcastReceiver {
         return n.build();
     }
 
+    static Notification testNotification(Context c) {
+        enabled(c); // Creates the channel.
+        return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.wave).setColor(Screen.TEAL)
+            .setContentTitle(c.getString(R.string.test_waiting)).build();
+    }
+
     private static PendingIntent broadcast(Context c, String action, String token) {
         Intent i = new Intent(c, Reviews.class).setAction(action).setData(Uri.parse("recall://review/" + token));
         return PendingIntent.getBroadcast(c, 0, i, PendingIntent.FLAG_IMMUTABLE);
@@ -129,10 +137,17 @@ public class Reviews extends BroadcastReceiver {
 
     /** Opens the card above the lock screen. Never turns the display on or dismisses the keyguard. */
     static void showLocked(Context c) {
+        if (testing(c)) {
+            if (!isLocked(c)) return;
+            // LockCard replaces "blocked" with "shown" once the card is really on screen.
+            testResult(c, BLOCKED);
+            openLockCard(c, true);
+            return;
+        }
         boolean large = large(c), locked = isLocked(c), quiet = SystemClock.elapsedRealtime() < quietUntil;
         boolean due = Card.firstDue(c) != null;
         Log.i("Recall", "Lock-screen card: on=" + large + " locked=" + locked + " quiet=" + quiet + " due=" + due);
-        if (large && locked && !quiet && due && !testing(c)) openLockCard(c, false);
+        if (large && locked && !quiet && due) openLockCard(c, false);
     }
 
     private static void openLockCard(Context c, boolean demo) {
@@ -144,16 +159,17 @@ public class Reviews extends BroadcastReceiver {
         }
     }
 
-    /** Shows a sample card through the same alarm and launch path as a real review. */
+    /** Shows the newest card the next time the phone is locked, launched just as a real review is. */
     static void startTest(Context c) {
         long now = System.currentTimeMillis();
         prefs(c).edit().putString(TEST_RESULT, WAITING).putLong(TEST_TIME, now).apply();
         c.getSystemService(AlarmManager.class)
-            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + 9000, broadcast(c, TEST, "test"));
+            .setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + 9000, broadcast(c, TEST, "test")); // If the watcher fails.
+        refresh(c);
     }
 
-    /** Real cards wait, so that one cannot take the place of the test card. */
-    private static boolean testing(Context c) {
+    /** True for a minute after a test starts, until its card is seen. Real cards wait meanwhile. */
+    static boolean testing(Context c) {
         String result = prefs(c).getString(TEST_RESULT, "");
         long age = System.currentTimeMillis() - prefs(c).getLong(TEST_TIME, 0);
         return (WAITING.equals(result) || BLOCKED.equals(result)) && age >= 0 && age < Logic.MIN;
@@ -192,9 +208,7 @@ public class Reviews extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         String action = i.getAction();
         if (TEST.equals(action)) {
-            // LockCard replaces "blocked" with "shown" once the card is really on screen.
-            testResult(c, isLocked(c) ? BLOCKED : UNLOCKED);
-            if (isLocked(c)) openLockCard(c, true);
+            if (testing(c)) showLocked(c);
             return;
         }
         if (i.getData() == null || DUE.equals(action)) {

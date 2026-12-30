@@ -243,7 +243,9 @@ public class Main extends Screen {
         TextView back = label(tile, "", 15, MUTED, false, 2);
         back.setMaxLines(1);
         back.setEllipsize(TextUtils.TruncateAt.END);
-        label(tile, "", 13, TEAL, true, 8);
+        TextView due = label(tile, "", 13, TEAL, true, 8);
+        due.setMaxLines(1);
+        due.setEllipsize(TextUtils.TruncateAt.END);
         return row;
     }
 

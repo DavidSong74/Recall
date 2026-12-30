@@ -79,7 +79,7 @@
     <string name="no_divider">Couldn’t find the answer. Add it below.</string>
     <string name="check_card">Check both sides, then save.</string>
     <string name="both_sides">Add both a question and an answer.</string>
-    <string name="saved">Saved. First review in about a minute.</string>
+    <string name="saved">Saved. First review in about 10 minutes.</string>
     <string name="saved_no_reminders">Saved. Finish lock-screen setup to be reminded.</string>
     <string name="replace_draft">Replace this draft with a new recording?</string>
     <string name="delete">Delete card</string>
@@ -97,7 +97,13 @@
     <string name="undo">Undo</string>
     <string name="undo_grade">Undo “%s”</string>
     <string name="close">Close</string>
-    <string name="close_symbol" translatable="false">×</string>
+    <string name="not_now">Not now · 15 min</string>
+    <plurals name="left">
+        <item quantity="one">%d left</item>
+        <item quantity="other">%d left</item>
+    </plurals>
+    <string name="test_note">Test, not saved</string>
+    <string name="limit">Each side holds up to 500 characters.</string>
     <string name="all_done">All caught up</string>
     <string name="ten_minutes">10 min</string>
     <plurals name="days">
@@ -129,11 +135,10 @@
     <string name="xiaomi_battery">Battery saver</string>
     <string name="xiaomi_battery_text">In App info, open Battery saver and choose “No restrictions”.</string>
     <string name="test">Test on lock screen</string>
-    <string name="test_text">Try it now. Your deck won’t change.</string>
-    <string name="test_waiting">Lock your phone now, wait 20 seconds, then wake it.</string>
+    <string name="test_text">Try it now with your newest card. Your deck won’t change.</string>
+    <string name="test_waiting">Turn the screen off, then on again.</string>
     <string name="test_shown">✓ The card appeared on this phone’s lock screen.</string>
     <string name="test_blocked">The phone blocked the card. Check the steps above, then test again.</string>
     <string name="test_unseen">The card opened but never reached the lock screen. Test again and wake the phone without unlocking it. If it still doesn’t appear, check the steps above.</string>
-    <string name="test_unlocked">The phone wasn’t locked in time. Test again and lock it straight away.</string>
-    <string name="test_late">The test never started, so the phone may be holding Recall back. Check the steps above, then test again.</string>
+    <string name="test_late">The test didn’t run. Tap the button, then turn the screen off within a minute. If you did, check the steps above.</string>
 </resources>

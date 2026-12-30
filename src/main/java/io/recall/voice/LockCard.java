@@ -7,7 +7,6 @@ import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
-import android.graphics.Typeface;
 import android.view.Gravity;
 import android.view.WindowManager;
 import android.widget.TextClock;
@@ -76,11 +75,15 @@ public class LockCard extends Review {
         super.onWindowFocusChanged(focused);
         if (focused && demo && Reviews.isLocked(this) && getSystemService(PowerManager.class).isInteractive()) {
             Reviews.testResult(this, Reviews.SHOWN);
+            Reviews.refresh(this);
         }
     }
 
     @Override Card firstCard() {
-        return demo ? new Card(getString(R.string.demo_question), getString(R.string.demo_answer)) : super.firstCard();
+        if (!demo) return super.firstCard();
+        String newest = Reviews.prefs(this).getString(Reviews.NEWEST, null);
+        Card card = newest == null ? null : Card.load(this, newest);
+        return card != null ? card : new Card(getString(R.string.demo_question), getString(R.string.demo_answer));
     }
 
     @Override void sync() {
@@ -91,16 +94,23 @@ public class LockCard extends Review {
         if (!demo) {
             super.rate(grade);
         } else if (!busy) {
-            // The sample is never saved. Carry on with any real cards that are due.
+            // Test ratings are never saved. Carry on with any cards that are due.
             demo = false;
             setIntent(new Intent(this, LockCard.class));
-            if ("Later".equals(grade)) finish();
-            else next();
+            next();
         }
     }
 
+    @Override CharSequence note() {
+        return demo ? getString(R.string.test_note) : super.note();
+    }
+
+    @Override int closeLabel() {
+        return demo || done ? R.string.close : R.string.not_now;
+    }
+
     @Override void close() {
-        if (!demo) Reviews.quiet(this);
+        if (!demo && !done) Reviews.quiet(this);
         finish();
     }
 
@@ -109,17 +119,17 @@ public class LockCard extends Review {
     @Override int pageText() { return WHITE; }
 
     @Override void decorate() {
-        clock("h:mm", "HH:mm", 56, "sans-serif-light");
-        clock("EEEE, MMMM d", "EEEE, d MMMM", 16, "sans-serif");
+        clock("h:mm", "HH:mm", 40, R.font.manrope_medium);
+        clock("EEEE, MMMM d", "EEEE, d MMMM", 14, R.font.manrope_medium);
     }
 
-    private void clock(String format12, String format24, int size, String font) {
+    private void clock(String format12, String format24, int size, int font) {
         TextClock v = new TextClock(this);
         v.setFormat12Hour(format12);
         v.setFormat24Hour(format24);
         v.setTextSize(size);
         v.setTextColor(WHITE);
-        v.setTypeface(Typeface.create(font, Typeface.NORMAL));
+        v.setTypeface(getResources().getFont(font));
         v.setGravity(Gravity.CENTER);
         add(page, v, 0);
     }

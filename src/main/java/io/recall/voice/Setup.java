@@ -96,7 +96,6 @@ public class Setup extends Screen {
             case Reviews.SHOWN: return R.string.test_shown;
             case Reviews.BLOCKED: return R.string.test_blocked;
             case Reviews.UNSEEN: return R.string.test_unseen;
-            case Reviews.UNLOCKED: return R.string.test_unlocked;
             case Reviews.WAITING:
                 boolean late = System.currentTimeMillis() - prefs.getLong(Reviews.TEST_TIME, 0) > Logic.MIN;
                 return late ? R.string.test_late : R.string.test_waiting;

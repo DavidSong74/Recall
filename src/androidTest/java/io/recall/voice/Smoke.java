@@ -56,6 +56,8 @@ public class Smoke extends Instrumentation {
             step("due while in use", this::dueWhileInUse);
             step("queue", this::queue);
             step("undo", this::undo);
+            step("remind later", this::remindLater);
+            step("long text", this::longText);
             step("graded elsewhere", this::gradedElsewhere);
             step("close stays closed", this::closeStaysClosed);
             step("test card", this::testCard);
@@ -99,7 +101,7 @@ public class Smoke extends Instrumentation {
             require(e.isFinishing(), "Editor stayed open");
         });
         require(Card.all(c).size() == 1, "Not saved");
-        require(near(Card.all(c).get(0).due, Logic.MIN), "First review is not in a minute");
+        require(near(Card.all(c).get(0).due, Logic.FIRST_REVIEW), "First review is not in ten minutes");
     }
 
     private void editKeepsSchedule() {
@@ -318,6 +320,41 @@ public class Smoke extends Instrumentation {
         runOnMainSync(a::finish);
     }
 
+    private void remindLater() throws Exception {
+        Card first = add("First", "1", -2000, 6), second = add("Second", "2", -1000, 0);
+        LockCard a = lockCard();
+        runOnMainSync(() -> a.rate("Later"));
+        await("next card", 3000, () -> !a.busy && a.card.id.equals(second.id));
+        Card saved = Card.load(c, first.id);
+        require(near(saved.due, 60 * Logic.MIN) && saved.interval == 6, "Reminder");
+        require(!a.isFinishing(), "Reminder hid the other card");
+        runOnMainSync(a::finish);
+    }
+
+    /** The buttons must stay on screen however long either side is. */
+    private void longText() throws Exception {
+        StringBuilder words = new StringBuilder(), lines = new StringBuilder(), solid = new StringBuilder();
+        while (words.length() < 490) words.append("several words ");
+        while (lines.length() < 498) lines.append("a\n");
+        while (solid.length() < 500) solid.append('W');
+        for (StringBuilder text : Arrays.asList(words, lines, solid)) {
+            clear();
+            add(text.toString(), text.toString(), -1000, 100);
+            LockCard a = lockCard();
+            for (boolean answer : new boolean[]{false, true}) {
+                if (answer) runOnMainSync(a::flip);
+                await("side", 3000, () -> !a.busy && a.answer == answer);
+                SystemClock.sleep(200);
+                runOnMainSync(() -> {
+                    require(!a.scroll.canScrollVertically(1), "Buttons pushed off screen");
+                    require(a.scroll.body.getChildAt(0).getHeight() <= a.scroll.body.getHeight()
+                        || a.scroll.body.canScrollVertically(1), "Text is cut off without scrolling");
+                });
+            }
+            runOnMainSync(a::finish);
+        }
+    }
+
     private void gradedElsewhere() throws Exception {
         Card first = add("First", "1", -2000, 0), second = add("Second", "2", -1000, 0);
         runOnMainSync(() -> Reviews.refresh(c));
@@ -346,14 +383,16 @@ public class Smoke extends Instrumentation {
 
     private void testCard() throws Exception {
         add("Real", "Card", Logic.DAY, 3);
-        Card due = add("Due", "Card", -1000, 3);
+        Card due = add("Due", "Card", -1000, 3), newest = add("Newest", "Card", Logic.DAY, 0);
+        Reviews.prefs(c).edit().putString(Reviews.NEWEST, newest.id).commit();
         runOnMainSync(() -> Reviews.refresh(c));
         String before = Card.db(c).getAll().toString();
         ActivityMonitor monitor = addMonitor(LockCard.class.getName(), null, false);
         runOnMainSync(() -> Reviews.startTest(c));
         lock();
-        LockCard card = (LockCard) monitor.waitForActivityWithTimeout(25000);
-        require(card != null && card.demo, "Test card did not open");
+        LockCard card = (LockCard) monitor.waitForActivityWithTimeout(3000);
+        require(card != null && card.demo, "Test card did not open straight away");
+        require(card.card.id.equals(newest.id), "Test did not show the newest card");
         wake();
         SystemClock.sleep(1000);
         require(card.demo && !card.isDestroyed(), "A real card replaced the test card");
@@ -432,6 +471,7 @@ public class Smoke extends Instrumentation {
         lock();
         SystemClock.sleep(1000); // Android stalls for seconds if woken in the middle of going to sleep.
         wake();
+        SystemClock.sleep(400); // Launching during the wake-up itself stalls in the same way.
         c.startActivity(new Intent(c, LockCard.class)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         LockCard a = (LockCard) monitor.waitForActivityWithTimeout(5000);
