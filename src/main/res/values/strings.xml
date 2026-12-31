@@ -104,6 +104,7 @@
     </plurals>
     <string name="test_note">Test, not saved</string>
     <string name="limit">Each side holds up to 500 characters.</string>
+    <string name="visit_recall">Visit Recall</string>
     <string name="all_done">All caught up</string>
     <string name="ten_minutes">10 min</string>
     <plurals name="days">

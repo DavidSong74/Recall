@@ -26,7 +26,7 @@ Reviews mix cards from every folder.
 
 ## Lock-screen card
 
-When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for a few seconds and returns to the answer. The card shows how many are left, and long text scrolls above the buttons.
+When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for a few seconds and returns to the answer. On **All caught up**, tap **Visit Recall** to open the app and unlock as usual if prompted. Otherwise the card closes automatically. The card shows how many are left, and long text scrolls above the buttons.
 
 - **Not now** hides all cards for about 15 minutes without rating them. The notification remains.
 - **Remind me in 1 hour** postpones only that question. The next due card follows.

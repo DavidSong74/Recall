@@ -78,6 +78,7 @@ public class Smoke extends Instrumentation {
         step("close stays closed", this::closeStaysClosed);
         step("test card", this::testCard);
         step("unlocking does not open the app", this::unlockLeavesApp);
+        step("visit Recall", this::visitRecall);
         step("notification tap", this::notificationTap);
     }
 
@@ -452,6 +453,27 @@ public class Smoke extends Instrumentation {
         SystemClock.sleep(700);
         require(review.getHits() == 0, "Unlocking opened the app");
         removeMonitor(review);
+    }
+
+    private void visitRecall() throws Exception {
+        add("Final question", "Yes", -1000, 0);
+        LockCard a = lockCard();
+        ActivityMonitor home = addMonitor(Main.class.getName(), null, false);
+        runOnMainSync(() -> a.rate("Good"));
+        waitForIdleSync();
+        require(a.done && a.undo.isShown(), "Completion lost Undo");
+        android.widget.Button visit = (android.widget.Button) a.face.getChildAt(a.face.getChildCount() - 1);
+        require(visit.isShown() && visit.getText().equals(c.getString(R.string.visit_recall)), "Missing Visit Recall");
+        runOnMainSync(visit::performClick);
+        await("leave completion", 3000, a::isFinishing);
+        SystemClock.sleep(500);
+        require(Reviews.isLocked(c), "Visit Recall dismissed the keyguard");
+        unlock();
+        Activity opened = home.waitForActivityWithTimeout(5000);
+        require(opened != null, "Visit Recall missed the app");
+        await("home after unlock", 5000, opened::hasWindowFocus);
+        removeMonitor(home);
+        runOnMainSync(opened::finish);
     }
 
     private void notificationTap() throws Exception {

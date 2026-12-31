@@ -1,5 +1,7 @@
 package io.recall.voice;
 
+import android.content.ComponentName;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,7 +26,7 @@ public class Review extends Screen {
     boolean answer, busy;
     LinearLayout page, face;
     Button later, undo;
-    /** All cards are rated and only Undo is left on screen. */
+    /** The completion screen is showing. */
     boolean done;
     private Fit.Body body;
     private boolean wide;
@@ -221,9 +223,17 @@ public class Review extends Screen {
         face.removeAllViews();
         header("");
         body(getString(R.string.all_done));
+        button(face, R.string.visit_recall, TEAL, WHITE, 6, this::visitRecall);
         face.announceForAccessibility(getString(R.string.all_done));
         scroll.scrollTo(0, 0);
         forgetAfter(DONE_TIME);
+    }
+
+    private void visitRecall() {
+        // Open the normal app task behind the keyguard, just like tapping the launcher icon.
+        startActivity(Intent.makeMainActivity(new ComponentName(this, Main.class))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        finish();
     }
 
     private void show(Card next, boolean flipped) {
