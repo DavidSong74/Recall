@@ -56,8 +56,12 @@ final class Fsrs {
     }
 
     int days(int rating) {
+        return days(rating, RETENTION, Logic.MAX_DAYS);
+    }
+
+    int days(int rating, double retention, int maximum) {
         if (rating == 1) return 0;
-        double days = stability * (pow(RETENTION, 1 / DECAY) - 1) / FACTOR;
-        return (int) max(1, min(Logic.MAX_DAYS, round(days)));
+        double days = stability * (pow(retention, 1 / DECAY) - 1) / FACTOR;
+        return (int) max(1, min(maximum, round(days)));
     }
 }

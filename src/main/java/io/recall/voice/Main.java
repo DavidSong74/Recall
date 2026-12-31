@@ -11,11 +11,15 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
-import android.text.format.DateUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import android.widget.ScrollView;
+import android.widget.EditText;
+import android.widget.ImageView;
+import java.util.Locale;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -35,7 +39,7 @@ import java.util.function.Consumer;
 import org.json.JSONException;
 
 /** Home: what is due, how to add a card, and the deck by folder. */
-public class Main extends Screen {
+public class Main extends Setup {
     private static final int EXPORT = 1, IMPORT = 2;
     private static final int MAX_FILE = 5_000_000;
 
@@ -51,10 +55,15 @@ public class Main extends Screen {
     private Button archive;
     private String filtersShown;
     private OnBackInvokedCallback back;
-    Button review;
-    private Button setup, dictate;
+    static final int CARDS = 0, FOLDERS = 1, LOCK = 2, SETTINGS = 3;
+    int tab;
+    private LinearLayout home, navigation, actions, page;
+    private ScrollView other;
     private TextView example, title;
-    private View export;
+    private View setup;
+    private String query = "";
+    Banner banner;
+    private boolean shortScreen;
     private List<Card> cards = new ArrayList<>();
     private boolean resumed;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -68,11 +77,21 @@ public class Main extends Screen {
             LinearLayout row = old == null ? row() : (LinearLayout) old;
             LinearLayout tile = (LinearLayout) row.getChildAt(0);
             Card card = getItem(position);
-            ((TextView) tile.getChildAt(0)).setText(card.front);
-            ((TextView) tile.getChildAt(1)).setText(card.back);
-            ((TextView) tile.getChildAt(2)).setText(when(card));
+            LinearLayout words = (LinearLayout) tile.getChildAt(0);
+            ((TextView) words.getChildAt(0)).setText(card.front);
+            ((TextView) words.getChildAt(1)).setText(withFolder(card.back, card));
+            TextView time = (TextView) tile.getChildAt(1);
+            time.setText(card.archived ? getString(R.string.archived_label) : due(card));
+            time.setTextColor(card.isDue() ? TEAL : MUTED);
+            time.setCompoundDrawablesRelative(icon(R.drawable.ic_clock_3, time.getCurrentTextColor(), 14), null,
+                icon(R.drawable.ic_chevron_right, MUTED, 15), null);
             boolean chosen = selected.contains(card.id);
-            tile.setBackground(ripple(chosen ? MINT : WHITE, 20));
+            float top = position == 0 ? dp(18) : 0, bottom = position == cards.size()-1 ? dp(18) : 0;
+            android.graphics.drawable.GradientDrawable shade = box(chosen ? MINT : WHITE, 0);
+            shade.setCornerRadii(new float[]{top,top,top,top,bottom,bottom,bottom,bottom});
+            tile.setBackground(shade);
+            tile.setForeground(ripple(NONE, 18));
+            row.getChildAt(1).setVisibility(bottom == 0 ? View.VISIBLE : View.GONE);
             tile.setSelected(chosen);
             tile.setOnClickListener(v -> {
                 if (selected.isEmpty()) startActivity(new Intent(Main.this, Editor.class).putExtra(Editor.ID, card.id));
@@ -88,43 +107,136 @@ public class Main extends Screen {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        LinearLayout header = column();
-        header.setPadding(dp(20), dp(20), dp(20), 0);
-        label(header, getString(R.string.app_name), 34, INK, true, 0);
-        setup = button(header, R.string.finish_setup, WHITE, TEAL, 16, () -> startActivity(new Intent(this, Setup.class)));
-        review = button(header, R.string.due_now, TEAL, WHITE, 16, () -> startActivity(new Intent(this, Review.class)));
-        example = label(header, getString(R.string.example), 18, MUTED, false, 20);
-        dictate = button(header, R.string.dictate, MINT, INK, 16, () -> newCard(true));
-        button(header, R.string.type, NONE, TEAL, 0, () -> newCard(false));
-        filters = chips(header, 12);
-        title = label(header, "", 20, INK, true, 16);
-        tip = label(header, getString(R.string.hold_tip), 14, MUTED, false, 2);
-
-        LinearLayout footer = new LinearLayout(this);
-        footer.setPadding(dp(20), dp(12), dp(20), dp(24));
-        button(footer, R.string.setup, NONE, TEAL, 0, () -> startActivity(new Intent(this, Setup.class)));
-        export = button(footer, R.string.export, NONE, TEAL, 0, () -> pick(EXPORT));
-        button(footer, R.string.import_deck, NONE, TEAL, 0, () -> pick(IMPORT));
-
-        list = new ListView(this);
-        list.setBackgroundColor(PAPER);
-        list.setDivider(null);
-        list.setSelector(android.R.color.transparent);
-        list.addHeaderView(header, null, false);
-        list.addFooterView(footer, null, false);
-        list.setItemsCanFocus(true);
-        list.setAdapter(adapter);
-        LinearLayout page = column();
-        page.setBackgroundColor(PAPER);
-        page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        add(page, bar = selectionBar(), 0);
-        pad(page);
-        setContentView(page);
-
         if (state != null) {
             filter = state.getString("filter");
             selected.addAll(state.getStringArrayList("selected"));
+            query = state.getString("search", "");
+            tab = state.getInt("tab");
         }
+        shortScreen = getResources().getConfiguration().screenHeightDp < 600;
+        LinearLayout root = column();
+        root.setBackgroundColor(PAPER);
+        home = column();
+        root.addView(home, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout header = column();
+        header.setPadding(dp(20), 0, dp(12), 0);
+        LinearLayout top = line(header, 0);
+        top.setMinimumHeight(dp(60));
+        ImageView logo = new ImageView(this);
+        logo.setBackground(box(TEAL, 11));
+        logo.setPadding(dp(5),dp(5),dp(5),dp(5));
+        logo.setImageDrawable(icon(R.drawable.ic_layers, WHITE, 24));
+        top.addView(logo, dp(34), dp(34));
+        TextView brand = label(top, "Recall", 26, INK, true, 10);
+        brand.setLetterSpacing(-.045f);
+        compact(brand, 26);
+        action(top, R.drawable.ic_search, "Search cards", this::search);
+        filters = chips(header, 0);
+        filters.setPadding(0, dp(3), dp(8), dp(9));
+        if (!shortScreen) add(home, header, 0);
+
+        list = new ListView(this);
+        list.setDivider(null);
+        list.setSelector(android.R.color.transparent);
+        list.setItemsCanFocus(true);
+        FrameLayout deck = new FrameLayout(this);
+        home.addView(deck, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        LinearLayout cover = column();
+        cover.setPadding(dp(20), 0, dp(20), 0);
+        banner = new Banner(this);
+        cover.addView(banner, MATCH, banner.expanded);
+        LinearLayout section = line(cover, 0);
+        section.getLayoutParams().height = dp(51);
+        title = label(section, "Flashcards", 18, INK, true, 0);
+        compact(title, 18);
+        TextView order = new TextView(this);
+        style(order, "Due time", 13, MUTED, false);
+        compact(order, 13);
+        glyph(order, R.drawable.ic_arrow_down_wide_narrow, 16);
+        section.addView(order, WRAP, WRAP);
+        LinearLayout lead = column();
+        if (shortScreen) {
+            add(lead, header, 0);
+            add(lead, cover, 0);
+            banner.fold(banner.expanded);
+            deck.addView(list);
+        } else {
+            // Only the spacer scrolls out. The compact illustration stays above the rows.
+            lead.setMinimumHeight(banner.expanded - banner.folded);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(MATCH, MATCH);
+            params.topMargin = banner.folded + dp(51);
+            deck.addView(list, params);
+            deck.addView(cover, MATCH, WRAP);
+            list.setOnScrollListener(new android.widget.AbsListView.OnScrollListener() {
+                public void onScrollStateChanged(android.widget.AbsListView v, int state) {}
+                public void onScroll(android.widget.AbsListView v, int first, int shown, int total) {
+                    // ListView also calls this while laying out a replacement adapter.
+                    // Resize the sibling after that pass so its layout request is honoured.
+                    if (shown > 0) banner.follow(first == 0 ? -v.getChildAt(0).getTop() : banner.expanded);
+                }
+            });
+        }
+        list.addHeaderView(lead, null, false);
+        LinearLayout footer = column();
+        footer.setPadding(dp(20), 0, dp(20), dp(10));
+        example = label(footer, "", 16, MUTED, false, 6);
+        setup = button(footer, R.string.finish_setup, MINT, TEAL, 12, () -> tab(LOCK));
+        tip = label(footer, getString(R.string.hold_tip), 13, MUTED, false, 12);
+        list.addFooterView(footer, null, false);
+        list.setAdapter(adapter);
+
+        actions = line(home, 0);
+        actions.setPadding(dp(20), dp(9), dp(20), dp(12));
+        Button dictate = button(actions, R.string.dictate, TEAL, WHITE, 0, () -> newCard(true));
+        Button type = button(actions, R.string.type, MINT, DARK, 10, () -> newCard(false));
+        ((LinearLayout.LayoutParams) dictate.getLayoutParams()).weight = 1.9f;
+        compact(dictate, 16);
+        compact(type, 16);
+        centeredIcon(dictate, R.drawable.ic_mic);
+        centeredIcon(type, R.drawable.ic_keyboard);
+        add(home, bar = selectionBar(), 0);
+        other = new ScrollView(this);
+        page = column();
+        page.setPadding(dp(20), 0, dp(20), dp(24));
+        other.addView(page);
+        root.addView(other, new LinearLayout.LayoutParams(MATCH, 0, 1));
+        navigation = add(root, new LinearLayout(this), 0);
+        pad(root);
+        setContentView(root);
+    }
+
+    void tab(int index) {
+        tab = index;
+        other.scrollTo(0, 0);
+        render();
+    }
+
+    private void search() {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint("Question or answer");
+        input.setText(query);
+        input.selectAll();
+        LinearLayout box = column();
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        add(box, input, 0);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Search this deck").setView(box)
+            .setPositiveButton("Search", (d,w) -> searchFor(input.getText().toString().trim()))
+            .setNeutralButton("Clear", (d,w) -> searchFor(""))
+            .setNegativeButton(R.string.cancel, null).create();
+        input.setOnEditorActionListener((v, action, event) -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
+        input.requestFocus();
+    }
+
+    void searchFor(String text) {
+        query = text;
+        render();
+        list.setSelection(0);
     }
 
     private LinearLayout selectionBar() {
@@ -175,7 +287,7 @@ public class Main extends Screen {
     }
 
     private void move() {
-        List<String> names = new ArrayList<>(Card.folders(Card.all(this)));
+        List<String> names = new ArrayList<>(folderNames(Card.all(this)));
         List<String> choices = new ArrayList<>(names);
         choices.add(0, getString(R.string.no_folder));
         choices.add(getString(R.string.new_folder_chip));
@@ -212,13 +324,15 @@ public class Main extends Screen {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putString("filter", filter);
+        state.putInt("tab", tab);
+        state.putString("search", query);
         state.putStringArrayList("selected", new ArrayList<>(selected));
     }
 
     /** While cards are selected, Back ends the selection instead of leaving the app. */
     private void catchBack(boolean on) {
         if (Build.VERSION.SDK_INT < 33 || on == (back != null)) return;
-        if (on) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, back = this::endSelection);
+        if (on) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, back = this::goBack);
         else {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(back);
             back = null;
@@ -229,29 +343,39 @@ public class Main extends Screen {
     @SuppressLint("GestureBackNavigation")
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
-        if (selected.isEmpty()) super.onBackPressed();
-        else endSelection();
+        if (selected.isEmpty() && query.isEmpty() && tab == CARDS) super.onBackPressed();
+        else goBack();
+    }
+
+    private void goBack() {
+        if (tab != CARDS) tab(CARDS);
+        else if (!selected.isEmpty()) endSelection();
+        else searchFor("");
     }
 
     private LinearLayout row() {
         LinearLayout row = column();
-        row.setPadding(dp(20), dp(10), dp(20), 0);
-        LinearLayout tile = panel(row, 0);
-        TextView front = label(tile, "", 17, INK, true, 0);
+        row.setPadding(dp(20), 0, dp(20), 0);
+        LinearLayout tile = line(row, 0);
+        tile.setMinimumHeight(dp(70));
+        tile.setPadding(dp(15), dp(10), dp(10), dp(10));
+        LinearLayout words = add(tile, column(), 0);
+        TextView front = label(words, "", 16, INK, true, 0);
         front.setMaxLines(2);
         front.setEllipsize(TextUtils.TruncateAt.END);
-        TextView back = label(tile, "", 15, MUTED, false, 2);
+        TextView back = label(words, "", 14, MUTED, false, 3);
         back.setMaxLines(1);
         back.setEllipsize(TextUtils.TruncateAt.END);
-        TextView due = label(tile, "", 13, TEAL, true, 8);
-        due.setMaxLines(1);
-        due.setEllipsize(TextUtils.TruncateAt.END);
+        TextView time = new TextView(this);
+        style(time, "", 12, MUTED, false);
+        compact(time, 12);
+        time.setPadding(dp(6), 0, 0, 0);
+        time.setCompoundDrawablePadding(dp(5));
+        tile.addView(time, WRAP, WRAP);
+        View divider = new View(this);
+        divider.setBackgroundColor(LINE);
+        row.addView(divider, MATCH, 1);
         return row;
-    }
-
-    private CharSequence when(Card card) {
-        if (card.archived) return withFolder(getString(R.string.archived_label), card);
-        return withFolder(due(card), card);
     }
 
     private CharSequence withFolder(CharSequence text, Card card) {
@@ -262,7 +386,9 @@ public class Main extends Screen {
         long now = System.currentTimeMillis(), wait = card.due - now;
         if (wait <= 0) return getString(R.string.due_now);
         if (wait < Logic.MIN) return getString(R.string.due_soon);
-        return DateUtils.getRelativeTimeSpanString(card.due, now, wait < Logic.DAY ? Logic.MIN : Logic.DAY);
+        long unit = wait < 60 * Logic.MIN ? Logic.MIN : wait < Logic.DAY ? 60 * Logic.MIN : Logic.DAY;
+        long n = wait / unit;
+        return "In " + n + (unit == Logic.MIN ? " min" : (unit == Logic.DAY ? " day" : " hour") + (n == 1 ? "" : "s"));
     }
 
     private void newCard(boolean speak) {
@@ -271,9 +397,13 @@ public class Main extends Screen {
     }
 
     void show(String choice) {
+        tab = CARDS;
+        query = "";
         filter = choice;
         selected.clear();
         render();
+        list.setSelection(0);
+        if (!shortScreen) banner.follow(0);
     }
 
     /** Hidden until there is something to filter by. */
@@ -284,7 +414,7 @@ public class Main extends Screen {
         filters.removeAllViews();
         ((View) filters.getParent()).setVisibility(folders.isEmpty() && !archived ? View.GONE : View.VISIBLE);
         chip(filters, getString(R.string.all), filter == null, () -> show(null));
-        for (String folder : folders) chip(filters, folder, folder.equals(filter), () -> show(folder));
+        for (String folder : folders) chip(filters, folder.isEmpty() ? "Unfiled" : folder, folder.equals(filter), () -> show(folder));
         if (archived) chip(filters, getString(R.string.archived_label), ARCHIVED.equals(filter), () -> show(ARCHIVED));
     }
 
@@ -303,6 +433,22 @@ public class Main extends Screen {
 
     /** Updates views in place, so the list keeps its scroll position. */
     void render() {
+        handler.removeCallbacks(tick);
+
+        home.setVisibility(tab == CARDS ? View.VISIBLE : View.GONE);
+        other.setVisibility(tab == CARDS ? View.GONE : View.VISIBLE);
+        if (!Integer.valueOf(tab).equals(navigation.getTag())) {
+            navigation.setTag(tab);
+            dock(navigation, tab, this::tab);
+        }
+        if (tab != CARDS) {
+            catchBack(true);
+            page.removeAllViews();
+            if (tab == LOCK) lockPage(page);
+            if (tab == FOLDERS) foldersPage();
+            if (tab == SETTINGS) settingsPage();
+            return;
+        }
         List<Card> all = Card.all(this);
         int due = 0;
         long next = Logic.MIN;
@@ -316,38 +462,187 @@ public class Main extends Screen {
             if (card.isDue()) due++;
             else next = Math.min(next, card.due - System.currentTimeMillis());
         }
-        folders.addAll(Card.folders(active));
+        folders.addAll(folderNames(active));
+        if ("".equals(filter)) folders.add("");
         // The last card may have left the folder being shown.
         if (ARCHIVED.equals(filter) ? !anyArchived : filter != null && !folders.contains(filter)) filter = null;
         cards = new ArrayList<>();
+        String needle = query.toLowerCase(Locale.ROOT);
         for (Card card : all) {
             boolean shown = card.archived ? ARCHIVED.equals(filter) : filter == null || filter.equals(card.folder);
-            if (!shown) continue;
+            if (!shown || (!needle.isEmpty() && !(card.front + "\n" + card.back)
+                    .toLowerCase(Locale.ROOT).contains(needle))) continue;
             cards.add(card);
             ids.add(card.id);
         }
         selected.retainAll(ids);
         drawFilters(folders, anyArchived);
-        boolean empty = all.isEmpty(), selecting = !selected.isEmpty();
-        catchBack(selecting);
+        boolean selecting = !selected.isEmpty();
+        catchBack(selecting || !query.isEmpty());
+        actions.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        navigation.setVisibility(selecting ? View.GONE : View.VISIBLE);
         bar.setVisibility(selecting ? View.VISIBLE : View.GONE);
         count.setText(getString(R.string.selected, selected.size()));
         archive.setText(ARCHIVED.equals(filter) ? R.string.restore : R.string.archive);
         tip.setVisibility(cards.size() > 1 && !Reviews.prefs(this).getBoolean("held", false) ? View.VISIBLE : View.GONE);
-        setup.setVisibility(!empty && Reviews.needsSetup(this) ? View.VISIBLE : View.GONE);
-        review.setVisibility(due > 0 ? View.VISIBLE : View.GONE);
-        review.setText(getResources().getQuantityString(R.plurals.review, due, due));
-        example.setVisibility(empty ? View.VISIBLE : View.GONE);
-        dictate.setBackground(ripple(due > 0 ? MINT : TEAL, 16));
-        dictate.setTextColor(due > 0 ? INK : WHITE);
-        export.setVisibility(empty ? View.GONE : View.VISIBLE);
-        title.setVisibility(empty ? View.GONE : View.VISIBLE);
-        title.setText(getString(R.string.card_count, filter == null ? getString(R.string.your_cards)
-            : ARCHIVED.equals(filter) ? getString(R.string.archived_label) : filter, cards.size()));
-        title.setGravity(Gravity.START);
+        setup.setVisibility(Reviews.needsSetup(this) ? View.VISIBLE : View.GONE);
+        String heading = filter == null ? "All cards" : ARCHIVED.equals(filter) ? "Archived"
+            : filter.isEmpty() ? "Unfiled" : filter;
+        String summary = cards.isEmpty() ? "Add a card" : ARCHIVED.equals(filter) ? "Reviews paused"
+            : "Next " + due(cards.get(0)).toString().toLowerCase(Locale.ROOT);
+        if (!query.isEmpty() && cards.isEmpty()) summary = "No matches";
+        if (due > 0) summary = filter == null && query.isEmpty()
+            ? getResources().getQuantityString(R.plurals.review, due, due) : "Review all · " + due;
+        banner.bind(heading, cards.size(), summary, filter == null, due > 0,
+            () -> startActivity(new Intent(this, Review.class)));
+        example.setVisibility(cards.isEmpty() ? View.VISIBLE : View.GONE);
+        example.setText(query.isEmpty() ? getString(R.string.example) : "No matching cards in this deck.");
+        title.setText(query.isEmpty() ? "Flashcards" : "×  " + query);
+        title.setOnClickListener(query.isEmpty() ? null : v -> searchFor(""));
         adapter.notifyDataSetChanged();
         handler.removeCallbacks(tick);
         if (resumed) handler.postDelayed(tick, Math.max(1000, next));
+    }
+
+    private void foldersPage() {
+        List<Card> all = Card.all(this);
+        java.util.Map<String,Integer> totals = new java.util.HashMap<>();
+        int archived = 0;
+        for (Card c : all) {
+            if (c.archived) archived++;
+            else totals.merge(c.folder, 1, Integer::sum);
+        }
+        Set<String> names = folderNames(all);
+        names.removeIf(name -> !totals.containsKey(name) && !pinned().contains(name));
+        LinearLayout top = heading(page, "Folders");
+        Button create = button(top, R.string.new_folder, TEAL, WHITE, 4, () -> newFolder(name -> {
+            Set<String> saved = pinned();
+            saved.add(name);
+            Reviews.prefs(this).edit().putStringSet("folders", saved).apply();
+            show(name);
+        }));
+        create.setLayoutParams(new LinearLayout.LayoutParams(WRAP, WRAP));
+        create.setPadding(dp(15), dp(8), dp(15), dp(8));
+        compact(create, 14);
+        create.setMinHeight(dp(42));
+        glyph(create, R.drawable.ic_plus, 17);
+        int filed = all.size() - archived - totals.getOrDefault("", 0);
+        label(page, names.size() + (names.size() == 1 ? " folder" : " folders") + " · " + quantity(filed), 14, MUTED, false, 0);
+        for (String name : names) {
+            LinearLayout tile = add(page, column(), 14);
+            tile.setBackground(box(MINT, 20));
+            tile.setClipToOutline(true);
+            tile.setForeground(ripple(NONE, 20));
+            tile.setOnClickListener(v -> show(name));
+            android.widget.FrameLayout cover = new FrameLayout(this);
+            tile.addView(cover, MATCH, dp(120));
+            ImageView image = new ImageView(this);
+            image.setImageResource(Banner.art(name));
+            image.setScaleType(ImageView.ScaleType.FIT_XY);
+            cover.addView(image, MATCH, MATCH);
+            LinearLayout words = column();
+            words.setPadding(dp(18), 0, 0, 0);
+            cover.addView(words, MATCH, MATCH);
+            LinearLayout menu = line(words, 0);
+            action(menu, R.drawable.ic_ellipsis, "Manage " + name, () -> folderMenu(name));
+            TextView title = label(words, name, 22, DARK, true, 0);
+            compact(title, 22);
+            title.getLayoutParams().width = dp(getResources().getConfiguration().screenWidthDp / 2 - 28);
+            label(words, quantity(totals.getOrDefault(name, 0)), 13, DARK, false, 2);
+        }
+        LinearLayout more = group(page, null);
+        item(more, R.drawable.ic_folder_open, "Unfiled", quantity(totals.getOrDefault("", 0)), null, () -> show(""));
+        item(more, R.drawable.ic_archive, "Archived", quantity(archived), null,
+            archived == 0 ? () -> toast("No archived cards") : () -> show(ARCHIVED));
+    }
+
+    private String quantity(int n) {
+        return n + (n == 1 ? " card" : " cards");
+    }
+
+    private void folderMenu(String name) {
+        new AlertDialog.Builder(this).setTitle(name)
+            .setItems(new String[]{"Rename", "Move cards", "Archive active cards", "Remove folder"}, (dialog, option) -> {
+                if (option == 0) {
+                    folderName("Rename folder", name, newName -> {
+                        if (!newName.equals(name) && folderNames(Card.all(this)).contains(newName)) {
+                            toast("That folder already exists");
+                        } else rename(name, newName);
+                    });
+                } else if (option == 3) {
+                    new AlertDialog.Builder(this).setTitle("Remove " + name + "?")
+                        .setMessage("Cards will become unfiled. Archived cards will stay archived.")
+                        .setPositiveButton("Remove", (d,w) -> rename(name, ""))
+                        .setNegativeButton(R.string.cancel, null).show();
+                } else {
+                    Runnable apply = () -> {
+                        show(name);
+                        for (Card card : cards) selected.add(card.id);
+                        if (selected.isEmpty()) { toast("No active cards"); return; }
+                        if (option == 2) setArchived(true);
+                        else { render(); move(); }
+                    };
+                    if (option == 1) apply.run();
+                    else new AlertDialog.Builder(this).setMessage("Archive all active cards in " + name + "?")
+                        .setPositiveButton(R.string.archive, (d,w) -> apply.run())
+                        .setNegativeButton(R.string.cancel, null).show();
+                }
+            }).show();
+    }
+
+    void rename(String old, String name) {
+        Set<String> saved = pinned();
+        saved.remove(old);
+        if (!name.isEmpty()) saved.add(name);
+        SharedPreferences prefs = Reviews.prefs(this);
+        SharedPreferences.Editor preference = prefs.edit().putStringSet("folders", saved);
+        if (old.equals(prefs.getString(Editor.FOLDER, null))) preference.putString(Editor.FOLDER, name);
+        preference.apply();
+        SharedPreferences.Editor edit = Card.db(this).edit();
+        for (Card c : Card.all(this)) if (c.folder.equals(old)) {
+            c.folder = name;
+            edit.putString(c.id, c.json().toString());
+        }
+        edit.apply();
+        if (old.equals(filter)) filter = name.isEmpty() ? null : name;
+        render();
+    }
+
+    private void settingsPage() {
+        heading(page, "Settings");
+        LinearLayout reviews = group(page, "Reviews");
+        option(reviews, R.drawable.ic_clock_3, "First review", "first", 10, " min", new int[]{1,5,10,15,30,60});
+        option(reviews, R.drawable.ic_brain, "Target retention", "retention", 90, "%", new int[]{80,85,90,95});
+        option(reviews, R.drawable.ic_calendar_days, "Maximum interval", "maximum", 365, " days", new int[]{30,60,90,180,365});
+        LinearLayout data = group(page, "Your data");
+        item(data, R.drawable.ic_upload, "Export deck", "", "Save cards and review history", () -> pick(EXPORT));
+        item(data, R.drawable.ic_download, "Import deck", "", "Add missing cards from a backup", () -> pick(IMPORT));
+        LinearLayout about = group(page, "About");
+        item(about, R.drawable.ic_book_open, "How Recall works", "", null, () -> info("How Recall works",
+            "Dictate “Question … Answer …” or type both sides. Hold a card to move or archive it.\n\n"
+            + "FSRS adapts to each rating. Higher retention means more frequent reviews. Again returns in 10 minutes. "
+            + "Changing settings leaves current due dates intact.\n\nTap a folder’s menu to organise all its cards."));
+        item(about, R.drawable.ic_shield_check, "Privacy", "", null, () -> info("Privacy",
+            "Your deck stays on this phone unless you export it. Your speech service may process audio online. "
+            + getString(R.string.setup_privacy)));
+        label(page, "Recall 1.6 for Android", 13, MUTED, false, 18).setGravity(Gravity.CENTER);
+    }
+
+    private void option(LinearLayout group, int icon, String title, String key, int fallback, String unit, int[] values) {
+        int current = Reviews.prefs(this).getInt(key, fallback);
+        String[] choices = new String[values.length];
+        int selectedIndex = 0;
+        for (int i = 0; i < values.length; i++) {
+            choices[i] = values[i] + unit;
+            if (values[i] == current) selectedIndex = i;
+        }
+        int checked = selectedIndex;
+        item(group, icon, title, current + unit, key.equals("retention") ? "FSRS scheduling" : null,
+            () -> new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(choices, checked, (d, i) -> {
+                Reviews.prefs(this).edit().putInt(key, values[i]).apply();
+                d.dismiss();
+                render();
+            }).setNegativeButton(R.string.cancel, null).show());
     }
 
     private void pick(int request) {

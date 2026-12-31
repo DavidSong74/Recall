@@ -122,7 +122,7 @@ public class LockCard extends Review {
     @Override int pageText() { return WHITE; }
 
     @Override void controlFont(TextView v, boolean bold) {
-        v.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        if (!appFont()) v.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
     @Override void decorate() {
@@ -138,7 +138,7 @@ public class LockCard extends Review {
         v.setFormat24Hour(format24);
         v.setTextSize(size);
         v.setTextColor(WHITE);
-        v.setTypeface(Typeface.DEFAULT);
+        v.setTypeface(clockFont());
         v.setGravity(Gravity.CENTER);
         add(page, v, 0);
     }

@@ -9,9 +9,7 @@
     </plurals>
     <string name="example">Say both sides in one go.\n\n“Question, what is the capital of Australia? Answer, Canberra.”</string>
     <string name="dictate">Dictate card</string>
-    <string name="type">Type instead</string>
-    <string name="your_cards">Your cards</string>
-    <string name="card_count">%1$s · %2$d</string>
+    <string name="type">Type</string>
     <string name="all">All</string>
     <string name="archived_label">Archived</string>
     <string name="hold_tip">Press and hold a card to organise your deck.</string>
@@ -39,10 +37,7 @@
         <item quantity="other">Delete %d cards and their review history?</item>
     </plurals>
     <string name="due_now">Due now</string>
-    <string name="due_soon">In about a minute</string>
-    <string name="setup">Lock screen</string>
-    <string name="export">Export</string>
-    <string name="import_deck">Import</string>
+    <string name="due_soon">In &lt; 1 min</string>
     <string name="exported">Deck exported</string>
     <string name="export_failed">Couldn’t write that file</string>
     <string name="import_failed">That file isn’t a Recall export</string>
@@ -79,7 +74,7 @@
     <string name="no_divider">Couldn’t find the answer. Add it below.</string>
     <string name="check_card">Check both sides, then save.</string>
     <string name="both_sides">Add both a question and an answer.</string>
-    <string name="saved">Saved. First review in about 10 minutes.</string>
+    <string name="saved">Saved. First review in about %d min.</string>
     <string name="saved_no_reminders">Saved. Finish lock-screen setup to be reminded.</string>
     <string name="replace_draft">Replace this draft with a new recording?</string>
     <string name="delete">Delete card</string>
@@ -115,17 +110,12 @@
     <string name="demo_answer">Your lock screen is ready.</string>
 
     <!-- Setup -->
-    <string name="setup_title">Review on your lock screen</string>
+    <string name="enable_lock">Enable lock-screen cards</string>
     <string name="setup_privacy">Anyone holding your phone can read and rate these cards.</string>
     <string name="on">On</string>
-    <string name="off">Off</string>
     <string name="looks_on">Looks on</string>
     <string name="allow">Allow  ›</string>
     <string name="check">Check  ›</string>
-    <string name="notifications">Notifications</string>
-    <string name="notifications_text">A silent reminder with Reveal and rating buttons.</string>
-    <string name="card">Large card</string>
-    <string name="card_text">Waits on the lock screen until you wake your phone. Needs “Display over other apps”.</string>
     <string name="notifications_only">Use notifications only</string>
     <string name="xiaomi_title">Extra steps on Xiaomi</string>
     <string name="xiaomi_text">HyperOS and MIUI block lock-screen cards until you allow them. Names can differ slightly.</string>

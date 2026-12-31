@@ -289,6 +289,7 @@ public class Review extends Screen {
     private void body(String content) {
         TextView text = new TextView(this);
         style(text, content, 28, INK, content.length() <= 180);
+        text.setTypeface(getResources().getFont(content.length() <= 180 ? R.font.manrope_bold : R.font.manrope_medium));
         text.setPadding(dp(10), dp(8), dp(10), dp(16));
         text.setMinHeight(dp(answer && !done ? 126 : 150));
         fit(text, content);
@@ -325,7 +326,7 @@ public class Review extends Screen {
         for (int i = 0; i < Fsrs.GRADES.length; i++) {
             String grade = Fsrs.GRADES[i];
             predictions[i] = card.predict(grade, now);
-            CharSequence interval = interval(predictions[i].days(i + 1));
+            CharSequence interval = interval(Reviews.interval(this, predictions[i], i + 1));
             LinearLayout choice = add(row, column(), i == 0 ? 0 : 6);
             choice.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
             choice.setGravity(Gravity.CENTER);

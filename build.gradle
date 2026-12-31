@@ -8,8 +8,8 @@ android {
         minSdk 26
         targetSdk 36
         testInstrumentationRunner "io.recall.voice.Smoke"
-        versionCode 6
-        versionName '1.5'
+        versionCode 7
+        versionName '1.6'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_11

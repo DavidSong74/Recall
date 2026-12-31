@@ -19,7 +19,6 @@
             </intent-filter>
         </activity>
         <activity android:name=".Editor" android:exported="false" android:windowSoftInputMode="adjustResize"/>
-        <activity android:name=".Setup" android:exported="false"/>
         <activity android:name=".Review" android:exported="false" android:launchMode="singleTop"/>
         <activity
             android:name=".LockCard"

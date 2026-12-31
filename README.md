@@ -1,6 +1,6 @@
 # Recall for Android
 
-Recall 1.5 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
+Recall 1.6 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
 
 ## Run the project
 
@@ -10,15 +10,22 @@ On this Mac, double-click [Preview.command](Preview.command) to start the Recall
 
 ## Use it
 
-1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type instead** skips dictation, and **Save and add another** goes straight on to the next card.
-2. Tap **Finish lock-screen setup** and allow each item. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
+1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type** skips dictation, and **Save and add another** goes straight on to the next card.
+2. Open **Lock screen**, enable cards and check the permissions. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
 3. Tap **Test on lock screen**, then turn the screen off and on again. Your newest card should be there straight away. Test ratings are not saved, and rating it moves on to any cards that are due. Setup then tells you whether the card really appeared.
 
-The first review is due ten minutes after saving, so that you have to remember it. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
+By default, the first review is due ten minutes after saving. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
+
+## Atlas navigation
+
+- **Cards** shows your questions and answers in due order. Search both sides in the current deck. Tap the search heading to clear it. The illustrated banner shrinks as you scroll and expands when you return to the top. On short screens the compact banner scrolls away with the filters. When reviews are ready, tap the banner to review across all folders.
+- **Folders** groups cards by subject. Tap a cover to open it, or use its menu to rename, move, archive or remove. Removing a folder leaves its cards unfiled and preserves their schedules and archive status.
+- **Lock screen** has a sample you can flip, the real lock-screen test, a choice of system or Atlas typography for the clock and controls, and permission status.
+- **Settings** includes export, import, first review delay, FSRS retention and maximum interval. Changing the delay affects new cards. Retention and interval changes apply on subsequent ratings without changing existing due dates.
 
 ## Organise your deck
 
-- **Folders** are optional, and a card belongs to at most one. Choose or create one while making a card. New cards start in the folder you are viewing, or the last one you used. A folder disappears when its last card leaves.
+- **Folders** are optional, and a card belongs to at most one. Choose or create one while making a card. New cards start in the folder you are viewing, or the last one you used. Folders created from the Folders tab or explicitly renamed remain available when empty. Other folders disappear when their last active card leaves.
 - **Press and hold** a card on the home screen, tap any others, then choose **Move**, **Archive** or **Delete**. To handle a whole folder, open it and use **Select all**.
 - **Archive** cards you have finished with. They keep their progress but never come up for review. Find them under **Archived**, where you can restore them. A card whose review date has passed is due again straight away.
 
@@ -49,9 +56,9 @@ HyperOS and MIUI have extra permissions that block lock-screen cards. Recall det
 
 ## Review rules
 
-Recall uses [FSRS-6](https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm) with the default weights, a 90% target retention and a maximum interval of 365 days. This target is an estimate. Each card has its own stability and difficulty, updated using the rating and time since the previous review. Intervals are deterministic, with no random adjustment.
+Recall uses [FSRS-6](https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm) with the default weights. The initial settings are 90% target retention and a maximum interval of 365 days. This target is an estimate. Each card has its own stability and difficulty, updated using the rating and time since the previous review. Intervals are deterministic, with no random adjustment.
 
-The four buttons preview the intervals that will be saved when tapped. For a new card, Again means 10 minutes, Hard 1 day, Good 2 days and Easy 8 days. Again always starts a 10-minute relearning step while keeping the updated memory estimate. Android may delay a reminder to save battery.
+The four buttons preview the intervals that will be saved when tapped. With default settings on a new card, Again means 10 minutes, Hard 1 day, Good 2 days and Easy 8 days. Again always starts a 10-minute relearning step while keeping the updated memory estimate. Android may delay a reminder to save battery.
 
 Open a saved card and tap **Review history** for its ratings, newest first, with the time and resulting interval. This includes ratings from notifications. Undo restores the prior schedule and memory state and removes the mistaken rating. Reminders and test ratings do not count.
 
@@ -59,11 +66,11 @@ Upgrading keeps existing due dates. For older cards without history, the first r
 
 ## Data
 
-Cards stay on the phone in app preferences. Uninstalling or clearing storage erases them, so use **Export** to keep a copy. **Import** adds cards that are missing and never overwrites existing ones. Each side holds up to 500 characters. The installed speech service handles audio and may send it to its provider. Recall does not store recordings.
+Exports contain the cards, their attached folder names, schedules and review history. Empty folders and local settings are not included. Cards stay on the phone in app preferences. Uninstalling or clearing storage erases them, so use **Export** to keep a copy. **Import** adds cards that are missing and never overwrites existing ones. Each side holds up to 500 characters. The installed speech service handles audio and may send it to its provider. Recall does not store recordings.
 
 ## Font
 
-The lock-screen clock, date and buttons follow the device’s default font. The clock uses the device’s locale and 12/24-hour preference. Custom lock-screen clock themes can differ. Card text and the rest of the app use Manrope. The app bundles [Manrope](https://github.com/googlefonts/manrope) under the [SIL Open Font License](src/main/assets/Manrope-OFL.txt).
+The lock-screen clock, date and buttons follow the device’s default font. The clock uses the device’s locale and 12/24-hour preference. Custom lock-screen clock themes can differ. Atlas uses [Plus Jakarta Sans](src/main/assets/plus-jakarta-sans-OFL.txt) for headings, [Inter](src/main/assets/inter-OFL.txt) for body text and [Lucide icons](src/main/assets/Lucide-LICENSE.txt). Review text retains Manrope. The app bundles [Manrope](https://github.com/googlefonts/manrope) under the [SIL Open Font License](src/main/assets/Manrope-OFL.txt).
 
 ## Code map
 
@@ -71,7 +78,7 @@ All sources are in [src/main/java/io/recall/voice](src/main/java/io/recall/voice
 
 | File | Responsibility |
 | --- | --- |
-| Main | What is due, the deck, export and import |
+| Main, Atlas, Banner | Navigation, deck, illustrated covers, search, folders, settings, export and import |
 | Editor | Dictation, typing, editing and deleting |
 | Review | One card at a time: flip, rate, next |
 | LockCard | The same review above the lock screen |

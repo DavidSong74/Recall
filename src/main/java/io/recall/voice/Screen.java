@@ -26,9 +26,17 @@ import java.util.function.Consumer;
 
 /** Colours and view helpers shared by every screen. */
 abstract class Screen extends Activity {
-    static final int INK = 0xff103932, TEAL = 0xff07584f, MUTED = 0xff506961, MINT = 0xffc0f4d4, RED = 0xff8c3426;
-    static final int PAPER = 0xfff4f6ef, WHITE = Color.WHITE;
+    static final int INK = 0xff112f2b, TEAL = 0xff007665, MUTED = 0xff506961, MINT = 0xffd9f2ea, RED = 0xff8c3426;
+    static final int PAPER = 0xfff8fbfa, WHITE = Color.WHITE;
     static final int NONE = Color.TRANSPARENT;
+
+    boolean appFont() {
+        return Reviews.prefs(this).getBoolean("atlasFont", false);
+    }
+
+    android.graphics.Typeface clockFont() {
+        return appFont() ? getResources().getFont(R.font.inter_medium) : android.graphics.Typeface.DEFAULT;
+    }
 
     int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -73,7 +81,7 @@ abstract class Screen extends Activity {
         v.setText(text);
         v.setTextSize(size);
         v.setTextColor(color);
-        v.setTypeface(getResources().getFont(bold ? R.font.manrope_bold : R.font.manrope_medium));
+        v.setTypeface(getResources().getFont(bold ? R.font.jakarta_bold : R.font.inter_medium));
     }
 
     TextView label(LinearLayout parent, CharSequence text, int size, int color, boolean bold, int gap) {
@@ -112,14 +120,14 @@ abstract class Screen extends Activity {
     /** A selected chip scrolls into view. */
     void chip(LinearLayout row, CharSequence text, boolean selected, Runnable click) {
         Button v = new Button(this);
-        style(v, text, 15, selected ? WHITE : TEAL, true);
+        style(v, text, 14, selected ? WHITE : INK, selected);
         v.setAllCaps(false);
         v.setStateListAnimator(null);
         v.setMinWidth(dp(48));
         v.setMinimumWidth(0);
-        v.setMinHeight(dp(48));
-        v.setPadding(dp(16), 0, dp(16), 0);
-        v.setBackground(ripple(selected ? TEAL : WHITE, 24));
+        v.setMinHeight(dp(39));
+        v.setPadding(dp(15), dp(6), dp(15), dp(6));
+        v.setBackground(ripple(selected ? 0xff123d35 : WHITE, 24));
         v.setSelected(selected);
         v.setOnClickListener(x -> click.run());
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
@@ -131,7 +139,23 @@ abstract class Screen extends Activity {
 
     /** Asks for a folder name. Reuses an existing folder that differs only in capitals. */
     void newFolder(Consumer<String> chosen) {
+        folderName(getString(R.string.new_folder), "", chosen);
+    }
+
+    java.util.Set<String> pinned() {
+        return new java.util.HashSet<>(Reviews.prefs(this).getStringSet("folders", java.util.Collections.emptySet()));
+    }
+
+    java.util.Set<String> folderNames(java.util.List<Card> cards) {
+        java.util.Set<String> names = Card.folders(cards);
+        names.addAll(pinned());
+        return names;
+    }
+
+    void folderName(String title, String previous, Consumer<String> chosen) {
         EditText name = new EditText(this);
+        name.setText(previous);
+        name.selectAll();
         name.setHint(R.string.folder_name);
         name.setSingleLine();
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -139,11 +163,11 @@ abstract class Screen extends Activity {
         LinearLayout box = column();
         box.setPadding(dp(20), dp(8), dp(20), 0);
         add(box, name, 0);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.new_folder).setView(box)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(box)
             .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.create, (d, w) -> {
+            .setPositiveButton(previous.isEmpty() ? R.string.create : R.string.save_changes, (d, w) -> {
                 String text = name.getText().toString().trim();
-                for (String folder : Card.folders(Card.all(this))) if (folder.equalsIgnoreCase(text)) text = folder;
+                for (String folder : folderNames(Card.all(this))) if (!folder.equals(previous) && folder.equalsIgnoreCase(text)) text = folder;
                 if (!text.isEmpty()) chosen.accept(text);
             }).create();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);

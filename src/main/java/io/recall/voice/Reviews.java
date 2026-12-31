@@ -38,6 +38,11 @@ public class Reviews extends BroadcastReceiver {
         return c.getSharedPreferences("prefs", Context.MODE_PRIVATE);
     }
 
+    static int interval(Context c, Fsrs state, int rating) {
+        SharedPreferences prefs = prefs(c);
+        return state.days(rating, prefs.getInt("retention", 90) / 100.0, prefs.getInt("maximum", Logic.MAX_DAYS));
+    }
+
     static boolean isLocked(Context c) {
         return c.getSystemService(KeyguardManager.class).isKeyguardLocked();
     }
@@ -188,7 +193,10 @@ public class Reviews extends BroadcastReceiver {
         if (stored == null || !stored.isDue() || stored.due != card.due) return false;
         long now = System.currentTimeMillis();
         if (LATER.equals(action)) stored.due = now + 60 * Logic.MIN;
-        else stored.record(action, now, prediction == null ? stored.predict(action, now) : prediction);
+        else {
+            Fsrs state = prediction == null ? stored.predict(action, now) : prediction;
+            stored.record(action, now, state, interval(c, state, Fsrs.rating(action)));
+        }
         stored.save(c);
         refresh(c);
         return true;

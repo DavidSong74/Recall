@@ -89,12 +89,12 @@ public class Editor extends Screen {
         String shown = getIntent().getStringExtra(FOLDER);
         if (shown != null) return shown;
         String last = Reviews.prefs(this).getString(FOLDER, "");
-        return Card.folders(Card.all(this)).contains(last) ? last : "";
+        return folderNames(Card.all(this)).contains(last) ? last : "";
     }
 
     private void drawFolders() {
         folders.removeAllViews();
-        Set<String> names = Card.folders(Card.all(this));
+        Set<String> names = folderNames(Card.all(this));
         if (!folder.isEmpty()) names.add(folder);
         chip(folders, getString(R.string.no_folder), folder.isEmpty(), () -> choose(""));
         for (String name : names) {
@@ -121,7 +121,7 @@ public class Editor extends Screen {
         v.setTextSize(18);
         v.setTextColor(INK);
         v.setMinHeight(dp(56));
-        v.setTypeface(getResources().getFont(R.font.manrope_medium));
+        v.setTypeface(getResources().getFont(R.font.inter_medium));
         v.setPadding(dp(16), dp(14), dp(16), dp(14));
         v.setBackground(box(WHITE, 16));
         v.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
@@ -205,8 +205,8 @@ public class Editor extends Screen {
         if (spoken && !noSpeech) speak();
     }
 
-    private int savedMessage() {
-        return Reviews.enabled(this) || Reviews.large(this) ? R.string.saved : R.string.saved_no_reminders;
+    private String savedMessage() {
+        return Reviews.enabled(this) || Reviews.large(this) ? getString(R.string.saved, Reviews.prefs(this).getInt("first", 10)) : getString(R.string.saved_no_reminders);
     }
 
     /** Saves both sides and the folder without touching the schedule. Returns false if a side is empty. */
@@ -219,7 +219,10 @@ public class Editor extends Screen {
         }
         // Read again: the card may have been graded from the notification while it was open here.
         Card saved = card == null ? null : Card.load(this, card.id);
-        if (saved == null) saved = new Card(f, b);
+        if (saved == null) {
+            saved = new Card(f, b);
+            saved.due = System.currentTimeMillis() + Reviews.prefs(this).getInt("first", 10) * Logic.MIN;
+        }
         saved.front = f;
         saved.back = b;
         saved.folder = folder;

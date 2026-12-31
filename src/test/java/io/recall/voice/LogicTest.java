@@ -49,6 +49,14 @@ public class LogicTest {
         }
     }
 
+    @Test public void retentionAndIntervalPreferences() {
+        Fsrs state = new Fsrs(100, 4);
+        assertEquals(30, state.days(3, .90, 30));
+        assertEquals(0, state.days(1, .85, 30));
+        org.junit.Assert.assertTrue(state.days(3, .95, 365) < state.days(3));
+        org.junit.Assert.assertTrue(state.days(3, .85, 365) > state.days(3));
+    }
+
     @Test public void matchesPyFsrsWithoutFuzz() {
         int[] grades = {3, 2, 3, 1, 3, 4};
         int[] elapsed = {0, 2, 8, 23, 0, 2};

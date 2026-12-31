@@ -63,6 +63,8 @@ public class Smoke extends Instrumentation {
         step("edit keeps schedule", this::editKeepsSchedule);
         step("alarm and notification", this::alarmAndNotification);
         step("add several", this::addSeveral);
+        step("Atlas navigation", this::atlas);
+        step("review preferences", this::preferences);
         step("organise", this::organise);
         step("archived stays quiet", this::archivedStaysQuiet);
         step("unreadable card", this::unreadableCard);
@@ -171,6 +173,53 @@ public class Smoke extends Instrumentation {
         for (Card card : Card.all(c)) require(card.folder.equals("Biology"), "Last folder not remembered");
     }
 
+    private void atlas() throws Exception {
+        Card french = add("Bonjour", "Hello", Logic.DAY, 1);
+        french.folder = "French";
+        french.save(c);
+        for (int i = 0; i < 20; i++) add("Card " + i, "Text", 2 * Logic.DAY, 2);
+        Main main = open(new Intent(c, Main.class));
+        await("expanded banner", 3000, () -> main.banner.getHeight() == main.banner.expanded);
+        runOnMainSync(() -> main.list.setSelection(6));
+        await("compact banner", 3000, () -> main.banner.getHeight() == main.banner.folded);
+        runOnMainSync(() -> main.show("French"));
+        await("banner reset", 3000, () -> main.banner.getHeight() == main.banner.expanded);
+        runOnMainSync(() -> main.searchFor("HELLO"));
+        require(main.list.getAdapter().getCount() == 3, "Answer search");
+        runOnMainSync(() -> main.searchFor("absent"));
+        require(main.list.getAdapter().getCount() == 2, "Search filter");
+        runOnMainSync(() -> {
+            main.tab(Main.LOCK);
+            main.tab(Main.SETTINGS);
+            main.tab(Main.FOLDERS);
+            main.rename("French", "Languages");
+            main.show("Languages");
+        });
+        Card saved = Card.load(c, french.id);
+        require(saved.folder.equals("Languages") && saved.due == french.due && saved.interval == 1, "Rename changed schedule");
+        runOnMainSync(main::finish);
+        Reviews.prefs(c).edit().remove("folders").apply();
+    }
+
+    private void preferences() {
+        Reviews.prefs(c).edit().putInt("first", 5).putInt("retention", 95).putInt("maximum", 30).apply();
+        try {
+            Editor editor = open(new Intent(c, Editor.class));
+            runOnMainSync(() -> {
+                editor.front.setText("First");
+                editor.back.setText("Second");
+                editor.save();
+            });
+            require(near(Card.all(c).get(0).due, 5 * Logic.MIN), "First review preference");
+            Card card = add("Due", "Yes", -1000, 0);
+            int expected = Reviews.interval(c, card.predict("Easy", System.currentTimeMillis()), 4);
+            runOnMainSync(() -> Reviews.grade(c, card, "Easy"));
+            require(expected < 8 && near(Card.load(c, card.id).due, expected * Logic.DAY), "Retention mismatch");
+        } finally {
+            Reviews.prefs(c).edit().remove("first").remove("retention").remove("maximum").apply();
+        }
+    }
+
     private void organise() {
         Card a = add("A", "1", Logic.DAY, 5), b = add("B", "2", 2 * Logic.DAY, 6), other = add("C", "3", 3 * Logic.DAY, 7);
         // Cards from before 1.3 have four fields.
@@ -232,7 +281,7 @@ public class Smoke extends Instrumentation {
         Card old = Card.read("legacy", "[\"A\",\"B\",100,5]");
         require(old != null && old.history.length() == 0 && old.interval == 5, "Legacy card");
         long now = System.currentTimeMillis();
-        old.record("Good", now - 2 * Logic.DAY, Fsrs.first(3));
+        old.record("Good", now - 2 * Logic.DAY, Fsrs.first(3), 2);
         old.save(c);
         String original = old.json().toString();
         runOnMainSync(() -> require(Reviews.grade(c, old, "Again"), "Forgotten"));

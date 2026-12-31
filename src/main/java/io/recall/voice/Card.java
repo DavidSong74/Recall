@@ -45,8 +45,8 @@ final class Card {
             .next(rating, (now - last.optLong(0)) / Logic.DAY);
     }
 
-    void record(String grade, long now, Fsrs prediction) {
-        interval = prediction.days(Fsrs.rating(grade));
+    void record(String grade, long now, Fsrs prediction, int days) {
+        interval = days;
         history.put(new JSONArray().put(now).put(grade).put(interval)
             .put((Object) prediction.stability).put((Object) prediction.difficulty));
         due = now + (interval == 0 ? Logic.FIRST_REVIEW : interval * Logic.DAY);
