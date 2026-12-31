@@ -20,7 +20,6 @@ import java.util.List;
 /** Schedules reviews, posts the notification, and opens the lock-screen card. */
 public class Reviews extends BroadcastReceiver {
     static final String CHANNEL = "reviews";
-    static final String[] GRADES = {"Again", "Hard", "Good", "Easy"};
     static final int ID = 15;
     static final long RECHECK = 15 * Logic.MIN;
 
@@ -181,14 +180,15 @@ public class Reviews extends BroadcastReceiver {
 
     /** Applies a rating or Later. Returns false if this review was already handled elsewhere. */
     static boolean grade(Context c, Card card, String action) {
+        return grade(c, card, action, null);
+    }
+
+    static boolean grade(Context c, Card card, String action, Fsrs prediction) {
         Card stored = Card.load(c, card.id);
-        if (stored == null || stored.archived || stored.due != card.due) return false;
-        long delay = 60 * Logic.MIN;
-        if (!LATER.equals(action)) {
-            stored.interval = Logic.days(stored.interval, action);
-            delay = stored.interval == 0 ? 10 * Logic.MIN : stored.interval * Logic.DAY;
-        }
-        stored.due = System.currentTimeMillis() + delay;
+        if (stored == null || !stored.isDue() || stored.due != card.due) return false;
+        long now = System.currentTimeMillis();
+        if (LATER.equals(action)) stored.due = now + 60 * Logic.MIN;
+        else stored.record(action, now, prediction == null ? stored.predict(action, now) : prediction);
         stored.save(c);
         refresh(c);
         return true;
@@ -200,6 +200,7 @@ public class Reviews extends BroadcastReceiver {
         if (stored == null || stored.archived || stored.due != ratedDue) return null;
         stored.due = before.due;
         stored.interval = before.interval;
+        stored.history = before.history;
         stored.save(c);
         refresh(c);
         return stored;

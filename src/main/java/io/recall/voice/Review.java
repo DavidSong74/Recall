@@ -27,7 +27,9 @@ public class Review extends Screen {
     /** All cards are rated and only Undo is left on screen. */
     boolean done;
     private Fit.Body body;
+    private boolean wide;
     private Card before;
+    private final Fsrs[] predictions = new Fsrs[Fsrs.GRADES.length];
     private long ratedDue;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable forget = this::forgetRating;
@@ -43,10 +45,12 @@ public class Review extends Screen {
             return;
         }
         answer = state != null && card.token().equals(state.getString(TOKEN)) && state.getBoolean(ANSWER);
-        scroll = new Fit(this, dp(120));
+        android.content.res.Configuration config = getResources().getConfiguration();
+        wide = config.screenHeightDp < 560 && config.screenWidthDp >= 540;
+        scroll = new Fit(this, dp(wide ? 56 : 90));
         page = column();
         page.setGravity(Gravity.CENTER);
-        page.setPadding(dp(18), dp(16), dp(18), dp(16));
+        page.setPadding(dp(18), dp(wide ? 4 : 16), dp(18), dp(wide ? 4 : 16));
         page.setClipToPadding(false);
         decorate();
         face = column();
@@ -57,8 +61,15 @@ public class Review extends Screen {
         face.setDefaultFocusHighlightEnabled(false); // It would draw square corners.
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
             faceWidth(), ViewGroup.LayoutParams.WRAP_CONTENT);
-        p.topMargin = dp(20);
-        page.addView(face, p);
+        LinearLayout root = page;
+        if (wide) {
+            // A short display has room beside the card for the clock and secondary actions.
+            root = new LinearLayout(this);
+            root.setGravity(Gravity.CENTER);
+            add(root, page, 0);
+            p.setMarginEnd(dp(12));
+        } else p.topMargin = dp(20);
+        root.addView(face, p);
         drawFace();
         later = button(page, R.string.later, NONE, pageText(), 12, () -> rate("Later"));
         undo = button(page, R.string.undo, NONE, pageText(), 0, this::undo);
@@ -66,7 +77,7 @@ public class Review extends Screen {
 
 
         scroll.setBackgroundColor(pageColor());
-        scroll.addView(page);
+        scroll.addView(root);
         pad(scroll);
         setContentView(scroll);
     }
@@ -150,7 +161,8 @@ public class Review extends Screen {
         if (busy || done) return;
         busy = true;
         Card old = Card.load(this, card.id);
-        boolean graded = Reviews.grade(this, card, grade);
+        Fsrs prediction = "Later".equals(grade) ? null : predictions[Fsrs.rating(grade) - 1];
+        boolean graded = Reviews.grade(this, card, grade, prediction);
         if (graded && !"Later".equals(grade)) offerUndo(old, grade);
         next();
     }
@@ -234,6 +246,7 @@ public class Review extends Screen {
     }
 
     private void drawFace() {
+        java.util.Arrays.fill(predictions, null);
         face.removeAllViews();
         face.setBackground(box(0xfffafff8, 28));
         header(getString(answer ? R.string.answer : R.string.question));
@@ -241,7 +254,7 @@ public class Review extends Screen {
             TextView question = label(face, card.front, 15, MUTED, false, 0);
             question.setGravity(Gravity.CENTER);
             question.setPadding(dp(10), 0, dp(10), dp(4));
-            question.setMaxLines(2);
+            question.setMaxLines(wide ? 1 : 2);
             question.setEllipsize(TextUtils.TruncateAt.END);
         }
         body(answer ? card.back : card.front);
@@ -291,24 +304,38 @@ public class Review extends Screen {
     }
 
     private int faceWidth() {
-        return Math.min(getResources().getDisplayMetrics().widthPixels - dp(36), dp(464));
+        int width = dp(getResources().getConfiguration().screenWidthDp);
+        return Math.min(wide ? width * 3 / 5 : width - dp(36), dp(464));
     }
 
     private void drawRatings() {
         int[] fill = {0xfff6e9e4, 0xfff5eeda, 0xffdff0e5, 0xffe4ecf2};
         LinearLayout row = add(face, new LinearLayout(this), 6);
-        for (int i = 0; i < Reviews.GRADES.length; i++) {
-            String grade = Reviews.GRADES[i];
-            CharSequence interval = interval(Logic.days(card.interval, grade));
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < Fsrs.GRADES.length; i++) {
+            String grade = Fsrs.GRADES[i];
+            predictions[i] = card.predict(grade, now);
+            CharSequence interval = interval(predictions[i].days(i + 1));
             LinearLayout choice = add(row, column(), i == 0 ? 0 : 6);
             choice.getLayoutParams().height = ViewGroup.LayoutParams.MATCH_PARENT;
             choice.setGravity(Gravity.CENTER);
-            choice.setPadding(0, dp(14), 0, dp(14));
+            choice.setPadding(0, dp(wide ? 6 : 14), 0, dp(wide ? 6 : 14));
             choice.setBackground(ripple(fill[i], 16));
             choice.setContentDescription(grade + ", " + interval);
-            label(choice, grade, 16, INK, true, 0).setGravity(Gravity.CENTER);
-            label(choice, interval, 12, MUTED, false, 2).setGravity(Gravity.CENTER);
+            ratingLabel(choice, grade, true);
+            ratingLabel(choice, interval, false);
             choice.setOnClickListener(v -> rate(grade));
         }
+    }
+
+    private void ratingLabel(LinearLayout choice, CharSequence text, boolean title) {
+        int size = title ? 16 : 12;
+        TextView v = label(choice, text, size, title ? INK : MUTED, title, title ? 0 : 2);
+        v.setGravity(Gravity.CENTER);
+        controlFont(v, title);
+        v.setMaxLines(1);
+        v.setAutoSizeTextTypeUniformWithConfiguration(dp(9), Math.max(dp(10), Math.round(
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, getResources().getDisplayMetrics()))),
+            1, TypedValue.COMPLEX_UNIT_PX);
     }
 }

@@ -14,7 +14,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 
 /** One flashcard, stored under its ID as a JSON array: front, back, due time in ms, interval in days,
- * folder name, archived. Cards saved before 1.3 have only the first four. */
+ * folder name, archived, review log. Cards saved before 1.3 have only the first four. */
 final class Card {
     static final int MAX_TEXT = 500, MAX_FOLDER = 40;
 
@@ -27,6 +27,30 @@ final class Card {
     String folder = "";
     /** Archived cards keep their progress but never come up for review. */
     boolean archived;
+
+    // Each entry records the actual review time, rating, resulting interval and FSRS state.
+    // The last entry is the current state, so history and scheduler cannot drift apart.
+    JSONArray history = new JSONArray();
+
+    Fsrs predict(String grade, long now) {
+        int rating = Fsrs.rating(grade);
+        if (history.length() == 0) {
+            if (interval == 0) return Fsrs.first(rating);
+            // Older versions have no review timestamps. Estimate from their last schedule.
+            long overdue = Math.max(0, now - due) / Logic.DAY;
+            return new Fsrs(interval, 5).next(rating, interval + overdue);
+        }
+        JSONArray last = history.optJSONArray(history.length() - 1);
+        return new Fsrs(last.optDouble(3), last.optDouble(4))
+            .next(rating, (now - last.optLong(0)) / Logic.DAY);
+    }
+
+    void record(String grade, long now, Fsrs prediction) {
+        interval = prediction.days(Fsrs.rating(grade));
+        history.put(new JSONArray().put(now).put(grade).put(interval)
+            .put((Object) prediction.stability).put((Object) prediction.difficulty));
+        due = now + (interval == 0 ? Logic.FIRST_REVIEW : interval * Logic.DAY);
+    }
 
     Card(String front, String back) {
         this.front = front;
@@ -47,6 +71,17 @@ final class Card {
             card.interval = Math.max(0, Math.min(Logic.MAX_DAYS, a.getInt(3)));
             card.folder = a.optString(4, "");
             card.archived = a.optBoolean(5, false);
+            if (a.length() > 6) {
+                card.history = a.getJSONArray(6);
+                for (int i = 0; i < card.history.length(); i++) {
+                    JSONArray row = card.history.getJSONArray(i);
+                    double s = row.getDouble(3), d = row.getDouble(4);
+                    int days = row.getInt(2);
+                    if (row.getLong(0) < 0 || !java.util.Arrays.asList(Fsrs.GRADES).contains(row.getString(1))
+                        || days < 0 || days > Logic.MAX_DAYS || !(s > 0 && s <= 1e12 && d >= 1 && d <= 10))
+                        throw new JSONException("Invalid review");
+                }
+            }
             return card;
         } catch (JSONException | ClassCastException | NullPointerException e) {
             Log.w("Recall", "Skipping unreadable card " + id);
@@ -98,7 +133,7 @@ final class Card {
     }
 
     JSONArray json() {
-        return new JSONArray().put(front).put(back).put(due).put(interval).put(folder).put(archived);
+        return new JSONArray().put(front).put(back).put(due).put(interval).put(folder).put(archived).put(history);
     }
 
     void save(Context c) {

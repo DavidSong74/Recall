@@ -58,6 +58,7 @@ public class Editor extends Screen {
             button(page, R.string.save_another, MINT, INK, 10, this::saveAndAddAnother);
             button(page, R.string.dictate_again, NONE, TEAL, 4, this::confirmSpeak);
         } else {
+            button(page, R.string.review_history, NONE, TEAL, 4, this::history);
             button(page, card.archived ? R.string.restore_card : R.string.archive_card, MINT, INK, 10,
                 () -> { if (store(!card.archived)) finish(); });
             button(page, R.string.delete, NONE, RED, 4, this::delete);
@@ -227,6 +228,34 @@ public class Editor extends Screen {
         if (card == null) Reviews.prefs(this).edit().putString(FOLDER, folder).putString(Reviews.NEWEST, saved.id).apply();
         Reviews.refresh(this);
         return true;
+    }
+
+    private void history() {
+        Card saved = Card.load(this, card.id);
+        if (saved == null) return;
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(R.string.review_history)
+            .setPositiveButton(android.R.string.ok, null);
+        int count = saved.history.length();
+        if (count == 0) dialog.setMessage(R.string.no_history);
+        else {
+            java.text.DateFormat date = android.text.format.DateFormat.getMediumDateFormat(this);
+            java.text.DateFormat time = android.text.format.DateFormat.getTimeFormat(this);
+            String[] rows = new String[count];
+            for (int i = 0; i < count; i++) {
+                org.json.JSONArray entry = saved.history.optJSONArray(count - 1 - i);
+                java.util.Date when = new java.util.Date(entry.optLong(0));
+                rows[i] = date.format(when) + " · " + time.format(when) + "\n"
+                    + entry.optString(1) + "  →  " + interval(entry.optInt(2));
+            }
+            dialog.setView(historyList(rows));
+        }
+        dialog.show();
+    }
+
+    private android.widget.ListView historyList(String[] rows) {
+        android.widget.ListView list = new android.widget.ListView(this);
+        list.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_list_item_1, rows));
+        return list;
     }
 
     private void delete() {

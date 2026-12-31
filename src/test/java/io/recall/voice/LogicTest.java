@@ -41,12 +41,30 @@ public class LogicTest {
         parses("Front the answer to life back 42", "the answer to life", "42");
     }
 
-    @Test public void intervalsGrowAndStayInRange() {
-        assertEquals(0, Logic.days(5, "Again"));
-        assertEquals(1, Logic.days(0, "Hard"));
-        assertEquals(2, Logic.days(0, "Good"));
-        assertEquals(4, Logic.days(0, "Easy"));
-        assertEquals(5, Logic.days(2, "Good"));
-        for (String grade : new String[]{"Hard", "Good", "Easy"}) assertEquals(365, Logic.days(365, grade));
+    @Test public void initialIntervalsAndCap() {
+        int[] days = {0, 1, 2, 8};
+        for (int r = 1; r <= 4; r++) {
+            assertEquals(days[r - 1], Fsrs.first(r).days(r));
+            assertEquals(r == 1 ? 0 : 365, new Fsrs(900, 5).days(r));
+        }
+    }
+
+    @Test public void matchesPyFsrsWithoutFuzz() {
+        int[] grades = {3, 2, 3, 1, 3, 4};
+        int[] elapsed = {0, 2, 8, 23, 0, 2};
+        double[] stability = {2.3065, 7.513320367, 26.407944217, 2.173350371, 2.173350371, 7.174276490};
+        double[] difficulty = {2.118103970, 4.752858489, 4.743333999, 8.257398000, 8.244368972, 7.642947263};
+        Fsrs state = Fsrs.first(grades[0]);
+        for (int i = 0; i < grades.length; i++) {
+            if (i > 0) state = state.next(grades[i], elapsed[i]);
+            assertEquals(stability[i], state.stability, 1e-8);
+            assertEquals(difficulty[i], state.difficulty, 1e-8);
+        }
+    }
+
+    @Test public void successfulOverdueRecallAndRepeatedHard() {
+        Fsrs hard = Fsrs.first(2);
+        org.junit.Assert.assertTrue(hard.next(2, 1).days(2) > 1);
+        org.junit.Assert.assertTrue(hard.next(3, 10).days(3) > hard.next(3, 1).days(3));
     }
 }

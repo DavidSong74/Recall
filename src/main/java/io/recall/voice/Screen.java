@@ -82,9 +82,13 @@ abstract class Screen extends Activity {
         return add(parent, v, gap);
     }
 
+    /** Most screens keep the app font. Lock-screen controls use the device default. */
+    void controlFont(TextView v, boolean bold) {}
+
     Button button(LinearLayout parent, int text, int fill, int color, int gap, Runnable click) {
         Button v = new Button(this);
         style(v, getString(text), 16, color, true);
+        controlFont(v, true);
         v.setAllCaps(false);
         v.setStateListAnimator(null);
         v.setGravity(Gravity.CENTER);

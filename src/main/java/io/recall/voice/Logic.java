@@ -44,14 +44,4 @@ final class Logic {
             .replaceFirst("^(?:[\\s,:]+|[.\\-–—]+(?=\\s|$))+", "");
     }
 
-    /** Next interval in days. Zero means the card was forgotten and returns in ten minutes. */
-    static int days(int previous, String grade) {
-        switch (grade) {
-            case "Again": return 0;
-            case "Hard": return Math.min(MAX_DAYS, Math.max(1, Math.round(previous * 1.2f)));
-            case "Good": return Math.min(MAX_DAYS, previous == 0 ? 2 : Math.round(previous * 2.5f));
-            case "Easy": return Math.min(MAX_DAYS, previous == 0 ? 4 : previous * 4);
-            default: throw new IllegalArgumentException(grade);
-        }
-    }
 }

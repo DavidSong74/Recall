@@ -141,4 +141,6 @@
     <string name="test_blocked">The phone blocked the card. Check the steps above, then test again.</string>
     <string name="test_unseen">The card opened but never reached the lock screen. Test again and wake the phone without unlocking it. If it still doesn’t appear, check the steps above.</string>
     <string name="test_late">The test didn’t run. Tap the button, then turn the screen off within a minute. If you did, check the steps above.</string>
+    <string name="review_history">Review history</string>
+    <string name="no_history">No ratings recorded yet. History starts with your first review in Recall 1.5.</string>
 </resources>

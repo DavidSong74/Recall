@@ -4,7 +4,10 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Typeface;
 import android.os.Build;
+import android.text.format.DateFormat;
+import android.widget.TextView;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.view.Gravity;
@@ -118,18 +121,24 @@ public class LockCard extends Review {
     @Override int pageColor() { return 0x73051620; }
     @Override int pageText() { return WHITE; }
 
-    @Override void decorate() {
-        clock("h:mm", "HH:mm", 40, R.font.manrope_medium);
-        clock("EEEE, MMMM d", "EEEE, d MMMM", 14, R.font.manrope_medium);
+    @Override void controlFont(TextView v, boolean bold) {
+        v.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
     }
 
-    private void clock(String format12, String format24, int size, int font) {
+    @Override void decorate() {
+        java.util.Locale locale = getResources().getConfiguration().getLocales().get(0);
+        clock(DateFormat.getBestDateTimePattern(locale, "hm"), DateFormat.getBestDateTimePattern(locale, "Hm"), 40);
+        String date = DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd");
+        clock(date, date, 14);
+    }
+
+    private void clock(String format12, String format24, int size) {
         TextClock v = new TextClock(this);
         v.setFormat12Hour(format12);
         v.setFormat24Hour(format24);
         v.setTextSize(size);
         v.setTextColor(WHITE);
-        v.setTypeface(getResources().getFont(font));
+        v.setTypeface(Typeface.DEFAULT);
         v.setGravity(Gravity.CENTER);
         add(page, v, 0);
     }

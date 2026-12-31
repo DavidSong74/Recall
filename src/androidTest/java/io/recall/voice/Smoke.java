@@ -29,7 +29,10 @@ public class Smoke extends Instrumentation {
     private Context c;
     private final StringBuilder passed = new StringBuilder();
 
+    private boolean layoutOnly;
+
     @Override public void onCreate(Bundle args) {
+        layoutOnly = args != null && "true".equals(args.getString("layoutOnly"));
         super.onCreate(args);
         start();
     }
@@ -44,25 +47,8 @@ public class Smoke extends Instrumentation {
             owned = true;
             Reviews.prefs(c).edit().putBoolean("large", true).commit();
             require(Reviews.large(c) && Reviews.enabled(c), "Grant overlay and notification permissions");
-            step("dictate and save", this::dictateAndSave);
-            step("edit keeps schedule", this::editKeepsSchedule);
-            step("alarm and notification", this::alarmAndNotification);
-            step("add several", this::addSeveral);
-            step("organise", this::organise);
-            step("archived stays quiet", this::archivedStaysQuiet);
-            step("unreadable card", this::unreadableCard);
-            step("backup", this::backup);
-            step("due while asleep", this::dueWhileAsleep);
-            step("due while in use", this::dueWhileInUse);
-            step("queue", this::queue);
-            step("undo", this::undo);
-            step("remind later", this::remindLater);
-            step("long text", this::longText);
-            step("graded elsewhere", this::gradedElsewhere);
-            step("close stays closed", this::closeStaysClosed);
-            step("test card", this::testCard);
-            step("unlocking does not open the app", this::unlockLeavesApp);
-            step("notification tap", this::notificationTap);
+            if (layoutOnly) step("long text", this::longText);
+            else fullSuite();
             result.putString("result", "PASS:" + passed);
         } catch (Throwable t) {
             result.putString("error", "After" + passed + "\n" + Log.getStackTraceString(t));
@@ -70,6 +56,29 @@ public class Smoke extends Instrumentation {
             if (owned) clear();
         }
         finish(result.containsKey("error") ? Activity.RESULT_CANCELED : Activity.RESULT_OK, result);
+    }
+
+    private void fullSuite() throws Exception {
+        step("dictate and save", this::dictateAndSave);
+        step("edit keeps schedule", this::editKeepsSchedule);
+        step("alarm and notification", this::alarmAndNotification);
+        step("add several", this::addSeveral);
+        step("organise", this::organise);
+        step("archived stays quiet", this::archivedStaysQuiet);
+        step("unreadable card", this::unreadableCard);
+        step("review history", this::history);
+        step("backup", this::backup);
+        step("due while asleep", this::dueWhileAsleep);
+        step("due while in use", this::dueWhileInUse);
+        step("queue", this::queue);
+        step("undo", this::undo);
+        step("remind later", this::remindLater);
+        step("long text", this::longText);
+        step("graded elsewhere", this::gradedElsewhere);
+        step("close stays closed", this::closeStaysClosed);
+        step("test card", this::testCard);
+        step("unlocking does not open the app", this::unlockLeavesApp);
+        step("notification tap", this::notificationTap);
     }
 
     private void step(String name, Step step) throws Exception {
@@ -130,7 +139,7 @@ public class Smoke extends Instrumentation {
         answer.actions[1].actionIntent.send();
         await("grade", 5000, () -> current() == null);
         Card saved = Card.load(c, card.id);
-        require(saved.interval == 2 && near(saved.due, 2 * Logic.DAY), "Good");
+        require(saved.history.length() == 1 && saved.interval == 2 && near(saved.due, 2 * Logic.DAY), "Good");
         answer.actions[2].actionIntent.send();
         SystemClock.sleep(700);
         require(Card.load(c, card.id).interval == 2, "Stale button graded twice");
@@ -218,6 +227,23 @@ public class Smoke extends Instrumentation {
         require(Card.db(c).contains("broken") && Card.db(c).contains("number"), "Broken entry was deleted");
     }
 
+    private void history() throws Exception {
+        Card old = Card.read("legacy", "[\"A\",\"B\",100,5]");
+        require(old != null && old.history.length() == 0 && old.interval == 5, "Legacy card");
+        long now = System.currentTimeMillis();
+        old.record("Good", now - 2 * Logic.DAY, Fsrs.first(3));
+        old.save(c);
+        String original = old.json().toString();
+        runOnMainSync(() -> require(Reviews.grade(c, old, "Again"), "Forgotten"));
+        Card rated = Card.load(c, old.id);
+        require(rated.history.length() == 2 && near(rated.due, Logic.FIRST_REVIEW), "Relearning");
+        String file = Backup.export(Card.all(c));
+        clear();
+        require(Backup.merge(c, file) == 1 && Card.load(c, old.id).json().toString().equals(rated.json().toString()), "History backup");
+        runOnMainSync(() -> Reviews.undo(c, old, rated.due));
+        require(original.equals(Card.load(c, old.id).json().toString()), "Undo lost state");
+    }
+
     private void backup() throws Exception {
         Card card = add("Front", "Back", Logic.DAY, 9);
         card.folder = "Biology";
@@ -274,9 +300,13 @@ public class Smoke extends Instrumentation {
         wake();
         LockCard card = (LockCard) monitor.waitForActivityWithTimeout(5000);
         require(card != null, "Card missed the next wake");
-        await("card on wake", 5000, card::hasWindowFocus);
+        // If the display becomes interactive during onStop, the watcher opens a replacement.
+        await("card on wake", 5000, () -> card.hasWindowFocus() || card.isFinishing());
+        LockCard visible = card.isFinishing() ? (LockCard) monitor.waitForActivityWithTimeout(5000) : card;
+        require(visible != null && visible.card.front.equals("In use"), "Wrong card on wake");
+        await("visible question on wake", 5000, visible::hasWindowFocus);
         removeMonitor(monitor);
-        runOnMainSync(() -> card.rate("Good"));
+        runOnMainSync(() -> visible.rate("Good"));
         await("watcher stopped", 5000, () -> current() == null);
     }
 
@@ -289,9 +319,15 @@ public class Smoke extends Instrumentation {
             await("question " + i, 3000, () -> !a.busy && !a.answer && a.card.id.equals(cards[index].id));
             runOnMainSync(() -> a.face.performClick());
             await("flip", 3000, () -> !a.busy && a.answer);
-            runOnMainSync(() -> ((LinearLayout) a.face.getChildAt(a.face.getChildCount() - 1)).getChildAt(index).performClick());
+            runOnMainSync(() -> {
+                LinearLayout row = (LinearLayout) a.face.getChildAt(a.face.getChildCount() - 1);
+                LinearLayout button = (LinearLayout) row.getChildAt(index);
+                android.widget.TextView preview = (android.widget.TextView) button.getChildAt(1);
+                require(preview.getText().equals(a.interval(new int[]{0, 1, 2, 8}[index])), "Wrong preview");
+                button.performClick();
+            });
             Card saved = Card.load(c, cards[i].id);
-            require(saved.interval == Logic.days(0, Reviews.GRADES[i]) && !saved.isDue(), "Rating " + i);
+            require(saved.interval == new int[]{0, 1, 2, 8}[i] && saved.history.length() == 1 && !saved.isDue(), "Rating " + i);
             require(Reviews.isLocked(c), "Keyguard dismissed");
         }
         require(a.done && !a.isFinishing(), "No chance to undo the last rating");
@@ -307,7 +343,7 @@ public class Smoke extends Instrumentation {
         runOnMainSync(a::undo);
         await("first card again", 3000, () -> !a.busy && a.card.id.equals(first.id) && a.answer);
         Card saved = Card.load(c, first.id);
-        require(saved.due == first.due && saved.interval == 6, "Undo did not restore the schedule");
+        require(saved.due == first.due && saved.interval == 6 && saved.history.length() == 0, "Undo did not restore the schedule");
         runOnMainSync(() -> a.rate("Good"));
         await("second card", 3000, () -> !a.busy && a.card.id.equals(second.id));
         runOnMainSync(() -> a.rate("Again"));
@@ -316,7 +352,7 @@ public class Smoke extends Instrumentation {
         await("last card again", 3000, () -> !a.busy && !a.done && a.card.id.equals(second.id));
         SystemClock.sleep(Review.UNDO_TIME + 500);
         require(!a.isFinishing() && Card.load(c, second.id).isDue(), "Card closed after undo");
-        require(Card.load(c, first.id).interval == 15 && Reviews.isLocked(c), "Second rating");
+        require(Card.load(c, first.id).interval == first.predict("Good", System.currentTimeMillis()).days(3) && Reviews.isLocked(c), "Second rating");
         runOnMainSync(a::finish);
     }
 
@@ -326,7 +362,7 @@ public class Smoke extends Instrumentation {
         runOnMainSync(() -> a.rate("Later"));
         await("next card", 3000, () -> !a.busy && a.card.id.equals(second.id));
         Card saved = Card.load(c, first.id);
-        require(near(saved.due, 60 * Logic.MIN) && saved.interval == 6, "Reminder");
+        require(near(saved.due, 60 * Logic.MIN) && saved.interval == 6 && saved.history.length() == 0, "Reminder");
         require(!a.isFinishing(), "Reminder hid the other card");
         runOnMainSync(a::finish);
     }
@@ -402,7 +438,7 @@ public class Smoke extends Instrumentation {
         require(!card.isFinishing() && !card.answer, "Real card did not start on its question");
         require(Card.db(c).getAll().toString().equals(before), "Test card changed the deck");
         runOnMainSync(() -> card.rate("Good"));
-        require(Card.load(c, due.id).interval == Logic.days(3, "Good"), "Real card was not rated");
+        require(Card.load(c, due.id).interval == due.predict("Good", System.currentTimeMillis()).days(3), "Real card was not rated");
         await("close after the last due card", 9000, card::isFinishing);
         removeMonitor(monitor);
     }

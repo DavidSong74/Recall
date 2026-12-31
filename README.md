@@ -1,6 +1,6 @@
 # Recall for Android
 
-Recall 1.4 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
+Recall 1.5 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
 
 ## Run the project
 
@@ -49,14 +49,13 @@ HyperOS and MIUI have extra permissions that block lock-screen cards. Recall det
 
 ## Review rules
 
-| Rating | First interval | Subsequent interval |
-| --- | --- | --- |
-| Again | 10 minutes | resets to 10 minutes |
-| Hard | 1 day | previous days × 1.2 |
-| Good | 2 days | previous days × 2.5 |
-| Easy | 4 days | previous days × 4 |
+Recall uses [FSRS-6](https://github.com/open-spaced-repetition/fsrs4anki/wiki/The-Algorithm) with the default weights, a 90% target retention and a maximum interval of 365 days. This target is an estimate. Each card has its own stability and difficulty, updated using the rating and time since the previous review. Intervals are deterministic, with no random adjustment.
 
-Intervals are rounded to days and capped at 365. Android may delay reviews to save battery. Cards cannot be rated before they are due.
+The four buttons preview the intervals that will be saved when tapped. For a new card, Again means 10 minutes, Hard 1 day, Good 2 days and Easy 8 days. Again always starts a 10-minute relearning step while keeping the updated memory estimate. Android may delay a reminder to save battery.
+
+Open a saved card and tap **Review history** for its ratings, newest first, with the time and resulting interval. This includes ratings from notifications. Undo restores the prior schedule and memory state and removes the mistaken rating. Reminders and test ratings do not count.
+
+Upgrading keeps existing due dates. For older cards without history, the first real rating uses the stored interval as estimated stability and a starting difficulty of 5 out of 10. A zero interval starts as a new card. History begins with the first rating in 1.5 and travels with the card in exports.
 
 ## Data
 
@@ -64,7 +63,7 @@ Cards stay on the phone in app preferences. Uninstalling or clearing storage era
 
 ## Font
 
-The app bundles [Manrope](https://github.com/googlefonts/manrope) under the [SIL Open Font License](src/main/assets/Manrope-OFL.txt).
+The lock-screen clock, date and buttons follow the device’s default font. The clock uses the device’s locale and 12/24-hour preference. Custom lock-screen clock themes can differ. Card text and the rest of the app use Manrope. The app bundles [Manrope](https://github.com/googlefonts/manrope) under the [SIL Open Font License](src/main/assets/Manrope-OFL.txt).
 
 ## Code map
 
@@ -79,7 +78,7 @@ All sources are in [src/main/java/io/recall/voice](src/main/java/io/recall/voice
 | Setup, Xiaomi | Permissions and the lock-screen test |
 | Reviews | Alarms, notification, launching and grading |
 | Watcher | Notices the phone being locked or woken, only while a card is due |
-| Card, Backup, Logic | Storage, JSON files, spoken dividers and intervals |
+| Card, Backup, Logic, Fsrs | Storage, JSON files, spoken dividers and scheduling |
 | Screen, Fit | Shared colours and view helpers, and the page that keeps buttons on screen |
 
 [AGENT.md](AGENT.md) covers building, testing and behaviour to preserve.
