@@ -74,6 +74,7 @@ public class Review extends Screen {
         root.addView(face, p);
         drawFace();
         later = button(page, R.string.later, NONE, pageText(), 12, () -> rate("Later"));
+        if (practice()) later.setVisibility(View.GONE);
         undo = button(page, R.string.undo, NONE, pageText(), 0, this::undo);
         undo.setVisibility(View.INVISIBLE);
 
@@ -84,7 +85,14 @@ public class Review extends Screen {
         setContentView(scroll);
     }
 
-    Card firstCard() { return Card.firstDue(this); }
+    static final String PRACTICE = "practice";
+    boolean practice() { return getIntent().hasExtra(PRACTICE); }
+
+    Card firstCard() {
+        if (!practice()) return Card.firstDue(this);
+        Card preview = Card.load(this, getIntent().getStringExtra(PRACTICE));
+        return preview == null || preview.archived ? null : preview;
+    }
     int pageColor() { return PAPER; }
     int pageText() { return TEAL; }
     /** Adds anything shown above the card. */
@@ -94,6 +102,7 @@ public class Review extends Screen {
     int closeLabel() { return R.string.close; }
     /** Small text beside the side's name. */
     CharSequence note() {
+        if (practice()) return "Practice · unsaved";
         int due = Card.countDue(this);
         return due == 0 ? "" : getResources().getQuantityString(R.plurals.left, due, due);
     }
@@ -134,7 +143,7 @@ public class Review extends Screen {
         }
         Card stored = Card.load(this, card.id);
         if (stored == null || stored.archived || stored.due != card.due) {
-            next();
+            if (practice()) finish(); else next();
         } else if (!stored.front.equals(card.front) || !stored.back.equals(card.back)) {
             card = stored;
             drawFace();
@@ -162,6 +171,11 @@ public class Review extends Screen {
     void rate(String grade) {
         if (busy || done) return;
         busy = true;
+        if (practice()) {
+            setResult(RESULT_OK);
+            finish();
+            return;
+        }
         Card old = Card.load(this, card.id);
         Fsrs prediction = "Later".equals(grade) ? null : predictions[Fsrs.rating(grade) - 1];
         boolean graded = Reviews.grade(this, card, grade, prediction);

@@ -45,7 +45,7 @@ public class Smoke extends Instrumentation {
         try {
             require(Card.db(c).getAll().isEmpty(), "Use an empty test installation");
             owned = true;
-            Reviews.prefs(c).edit().putBoolean("large", true).commit();
+            Reviews.prefs(c).edit().remove("mode").putBoolean("large", true).commit();
             require(Reviews.large(c) && Reviews.enabled(c), "Grant overlay and notification permissions");
             if (layoutOnly) step("long text", this::longText);
             else fullSuite();
@@ -70,6 +70,9 @@ public class Smoke extends Instrumentation {
         step("unreadable card", this::unreadableCard);
         step("review history", this::history);
         step("backup", this::backup);
+        step("large backup", this::largeBackup);
+        step("practice", this::practice);
+        step("private reminders", this::privateReminders);
         step("due while asleep", this::dueWhileAsleep);
         step("due while in use", this::dueWhileInUse);
         step("queue", this::queue);
@@ -287,11 +290,23 @@ public class Smoke extends Instrumentation {
         runOnMainSync(() -> require(Reviews.grade(c, old, "Again"), "Forgotten"));
         Card rated = Card.load(c, old.id);
         require(rated.history.length() == 2 && near(rated.due, Logic.FIRST_REVIEW), "Relearning");
-        String file = Backup.export(Card.all(c));
+        String file = exportDeck();
         clear();
-        require(Backup.merge(c, file) == 1 && Card.load(c, old.id).json().toString().equals(rated.json().toString()), "History backup");
+        require(merge(file) == 1 && Card.load(c, old.id).json().toString().equals(rated.json().toString()), "History backup");
         runOnMainSync(() -> Reviews.undo(c, old, rated.due));
         require(original.equals(Card.load(c, old.id).json().toString()), "Undo lost state");
+    }
+
+    private String exportDeck() throws Exception {
+        java.io.StringWriter out = new java.io.StringWriter();
+        Backup.write(out, Card.all(c));
+        return out.toString();
+    }
+
+    private int merge(String file) throws Exception {
+        Backup.Restore restore = Backup.read(new java.io.StringReader(file));
+        runOnMainSync(() -> restore.apply(c));
+        return restore.added;
     }
 
     private void backup() throws Exception {
@@ -299,19 +314,78 @@ public class Smoke extends Instrumentation {
         card.folder = "Biology";
         card.archived = true;
         card.save(c);
-        String file = Backup.export(Card.all(c));
-        require(Backup.merge(c, file) == 0, "Import duplicated a card");
+        String file = exportDeck();
+        require(merge(file) == 0, "Import duplicated a card");
+        String mixed = file.replace("\"cards\":{", "\"cards\":{\"invalid\":[],\"bad/id\":{},");
+        Backup.Restore report = Backup.read(new java.io.StringReader(mixed));
+        runOnMainSync(() -> report.apply(c));
+        require(report.added == 0 && report.duplicates == 1 && report.skipped == 2, "Import counts");
         Card.db(c).edit().clear().commit();
-        require(Backup.merge(c, file) == 1, "Import");
+        require(merge(file) == 1, "Import");
         Card saved = Card.load(c, card.id);
         require(saved.front.equals("Front") && saved.back.equals("Back") && saved.due == card.due && saved.interval == 9
             && saved.folder.equals("Biology") && saved.archived, "Round trip");
         try {
-            Backup.merge(c, "{\"other\":1}");
+            merge("{\"other\":1}");
             throw new AssertionError("Accepted a foreign file");
         } catch (org.json.JSONException expected) {
             require(Card.all(c).size() == 1, "Foreign file changed the deck");
         }
+    }
+
+    private void largeBackup() throws Exception {
+        String side = new String(new char[500]).replace('\0', '語');
+        java.util.List<Card> cards = new ArrayList<>();
+        for (int i = 0; i < 1700; i++) cards.add(new Card(side, side));
+        java.io.StringWriter out = new java.io.StringWriter();
+        Backup.write(out, cards);
+        String json = out.toString();
+        require(json.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 5000000, "Small fixture");
+        require(merge(json) == cards.size(), "Incomplete large restore");
+        require(Card.load(c, cards.get(1699).id).back.equals(side), "Lost Unicode");
+        clear();
+        try {
+            merge(json.substring(0, json.length() - 1));
+            throw new AssertionError("Accepted truncated backup");
+        } catch (org.json.JSONException expected) {
+            require(Card.db(c).getAll().isEmpty(), "Partial restore");
+        }
+    }
+
+    private void practice() throws Exception {
+        unlock();
+        Card first = add("Practice", "Unsaved", Logic.DAY, 0);
+        Review preview = open(new Intent(c, Review.class).putExtra(Review.PRACTICE, first.id));
+        require(preview.later.getVisibility() == android.view.View.GONE, "Later on practice");
+        runOnMainSync(preview::flip);
+        await("practice answer", 3000, () -> preview.answer && !preview.busy);
+        runOnMainSync(() -> preview.rate("Easy"));
+        require(preview.isFinishing() && first.json().toString().equals(Card.load(c, first.id).json().toString()),
+            "Practice changed schedule or log");
+    }
+
+    private void privateReminders() throws Exception {
+        Card due = add("Secret question", "Secret answer", -1000, 0);
+        runOnMainSync(() -> Reviews.choose(c, Reviews.PUBLIC));
+        await("public notification", 3000, () -> due.front.equals(text()));
+        Notification old = current();
+        runOnMainSync(() -> {
+            Reviews.testResult(c, Reviews.SHOWN);
+            Reviews.choose(c, Reviews.PRIVATE);
+        });
+        require(!Reviews.prefs(c).contains(Reviews.TEST_RESULT), "Stale test result");
+        await("private notification", 3000, () -> "Open Recall to review".equals(text()));
+        Notification n = current();
+        require("1 card due".contentEquals(n.extras.getCharSequence(Notification.EXTRA_TITLE))
+            && (n.actions == null || n.actions.length == 0) && n.deleteIntent == null
+            && n.contentIntent.isActivity() && !Reviews.large(c), "Private leak");
+        old.actions[1].actionIntent.send();
+        SystemClock.sleep(300);
+        require(Card.load(c, due.id).due == due.due, "Stale Later postponed a private card");
+        runOnMainSync(() -> Reviews.choose(c, Reviews.MANUAL));
+        await("manual mode", 3000, () -> current() == null && !Reviews.needsSetup(c));
+        runOnMainSync(() -> Reviews.choose(c, Reviews.WAKE));
+        require(Reviews.needsSetup(c), "Untested wake mode marked ready");
     }
 
     /** The card must open while the display is off and be the same one seen on waking. */
@@ -478,6 +552,7 @@ public class Smoke extends Instrumentation {
         lock();
         LockCard card = (LockCard) monitor.waitForActivityWithTimeout(3000);
         require(card != null && card.demo, "Test card did not open straight away");
+        require(card.later.getVisibility() == android.view.View.GONE, "Test showed Later");
         require(card.card.id.equals(newest.id), "Test did not show the newest card");
         wake();
         SystemClock.sleep(1000);

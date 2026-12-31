@@ -76,33 +76,39 @@ public class LockCard extends Review {
 
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
-        if (focused && demo && Reviews.isLocked(this) && getSystemService(PowerManager.class).isInteractive()) {
+        if (focused && demo && Reviews.testing(this) && Reviews.isLocked(this) && getSystemService(PowerManager.class).isInteractive()) {
             Reviews.testResult(this, Reviews.SHOWN);
             Reviews.refresh(this);
         }
     }
 
     @Override Card firstCard() {
+        if (!Reviews.publicCards(this) || (demo && !Reviews.large(this))) return null;
         if (!demo) return super.firstCard();
         String newest = Reviews.prefs(this).getString(Reviews.NEWEST, null);
         Card card = newest == null ? null : Card.load(this, newest);
-        return card != null ? card : new Card(getString(R.string.demo_question), getString(R.string.demo_answer));
+        return card != null && !card.archived ? card : new Card(getString(R.string.demo_question), getString(R.string.demo_answer));
     }
 
     @Override void sync() {
-        if (!demo) super.sync();
+        if (!Reviews.publicCards(this)) finish();
+        else if (!demo) super.sync();
     }
 
     @Override void rate(String grade) {
+        if (!Reviews.publicCards(this)) { finish(); return; }
         if (!demo) {
             super.rate(grade);
         } else if (!busy) {
             // Test ratings are never saved. Carry on with any cards that are due.
             demo = false;
             setIntent(new Intent(this, LockCard.class));
+            if (Card.firstDue(this) != null) toast("Practice finished. Ratings now count.");
             next();
         }
     }
+
+    @Override boolean practice() { return demo; }
 
     @Override CharSequence note() {
         return demo ? getString(R.string.test_note) : super.note();

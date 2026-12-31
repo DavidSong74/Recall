@@ -63,7 +63,11 @@ public class Watcher extends Service {
         startForeground(Reviews.ID, card == null ? Reviews.testNotification(this) : Reviews.notification(this, card));
         boolean testing = Reviews.testing(this);
         if (testing) handler.postDelayed(() -> Reviews.refresh(this), Logic.MIN + 1000);
-        if (card == null && !testing || !Reviews.large(this)) end();
+        if (!Reviews.large(this)) {
+            // A mode switch can race a queued foreground start. Restore the new mode’s notification.
+            end();
+            Reviews.refresh(this);
+        } else if (card == null && !testing) end();
         return START_NOT_STICKY;
     }
 

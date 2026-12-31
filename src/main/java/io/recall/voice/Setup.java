@@ -19,14 +19,91 @@ abstract class Setup extends Atlas {
     void lockPage(LinearLayout parent) {
         page = parent;
         page.removeAllViews();
-        boolean large = Reviews.large(this);
+        String mode = Reviews.mode(this);
+        boolean wake = Reviews.WAKE.equals(mode);
+        boolean manual = Reviews.MANUAL.equals(mode);
         boolean notify = Reviews.enabled(this);
-        LinearLayout top = heading(page, "Lock screen");
-        TextView badge = new TextView(this);
-        style(badge, large && !Reviews.needsSetup(this) ? "Ready" : large ? "Check setup" : "Off", 12, TEAL, true);
-        badge.setBackground(box(MINT, 18));
-        badge.setPadding(dp(12),dp(6),dp(12),dp(6));
-        top.addView(badge);
+        heading(page, "Lock screen");
+        String status = mode.isEmpty() ? "Choose your reminders" : manual ? "In-app only"
+            : !notify ? "Notifications blocked" : !wake ? (Reviews.PRIVATE.equals(mode)
+            ? "Private reminders" : "Notifications only") : !Reviews.large(this) ? "Permission needed" : testStatus();
+        TextView badge = label(page, status, 15, TEAL, true, 4);
+        badge.setBackground(box(MINT, 16));
+        badge.setPadding(dp(14), dp(10), dp(14), dp(10));
+        badge.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        if (wake || Reviews.PUBLIC.equals(mode))
+            label(page, getString(R.string.setup_privacy), 14, INK, false, 12);
+        if (wake && Reviews.ready(this)) {
+            label(page, getString(testMessage()), 15, INK, false, 12);
+            Button test = button(page, R.string.test, TEAL, WHITE, 12, () -> {
+                Reviews.startTest(this);
+                redrawSetup();
+            });
+            centeredIcon(test, R.drawable.ic_smartphone);
+            label(page, "Wake without unlocking. Avoid the fingerprint sensor and face unlock. Test ratings don’t count. Any due cards follow as real reviews.", 14, MUTED, false, 10);
+            if (testMessage() == R.string.test_late || testMessage() == R.string.test_unseen
+                    || testMessage() == R.string.test_blocked)
+                label(page, "Check lock-screen notification visibility and battery restrictions. Retry or choose private reminders below.", 14, INK, false, 8);
+        } else if (!manual && !mode.isEmpty()) {
+            if (!notify) {
+                item(group(page, null), R.drawable.ic_bell, "Allow notifications", "",
+                    "Enable Recall and its review channel in Android settings, then return here.", this::notifications);
+            } else if (wake && !Settings.canDrawOverlays(this)) {
+                item(group(page, null), R.drawable.ic_app_window, "Display over other apps", "",
+                    "This lets a card appear over the lock screen. Find Recall in Android’s list, allow it, then come back.",
+                    () -> openFirst(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri())));
+            } else if (wake && Build.VERSION.SDK_INT >= 31) {
+                item(group(page, null), R.drawable.ic_alarm_clock, "Allow alarms & reminders", "",
+                    "For on-time wake cards, allow Recall, then return here.",
+                    () -> openFirst(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, appUri())));
+            } else {
+                label(page, "Android may delay reminders. Check lock-screen visibility in notification settings.", 14, MUTED, false, 10);
+            }
+        }
+        LinearLayout modes = group(page, "How to review");
+        choice(modes, Reviews.PRIVATE, R.drawable.ic_shield_check, "Private reminders",
+            "“3 cards due” · Unlock to see and rate cards.");
+        choice(modes, Reviews.WAKE, R.drawable.ic_layers, "Cards on wake",
+            "Anyone can read and rate cards on your lock screen and in notifications.");
+        choice(modes, Reviews.PUBLIC, R.drawable.ic_bell, "Notifications only",
+            "“Bonjour” · Anyone can reveal and rate cards in notifications. No pop-up.");
+        choice(modes, Reviews.MANUAL, R.drawable.ic_book_open, "In-app only",
+            "Tap the review banner in Recall. No reminders or permissions needed.");
+        if (!manual && !mode.isEmpty()) {
+            LinearLayout permissions = group(page, "Android settings");
+            item(permissions, R.drawable.ic_bell, "Notifications", notify ? "Allowed" : "Blocked", null, this::notifications);
+            if (wake) {
+                item(permissions, R.drawable.ic_app_window, "Display over other apps", Settings.canDrawOverlays(this) ? "Allowed" : "Off",
+                    "Choose Recall from the app list.", () -> openFirst(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri())));
+                item(permissions, R.drawable.ic_alarm_clock, "Alarms & reminders", Reviews.exact(this) ? "Allowed" : "Off", null,
+                    Reviews.exact(this) ? null : () -> openFirst(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, appUri())));
+            }
+        }
+        if (Xiaomi.isXiaomi() && !manual && !mode.isEmpty()) {
+            label(page, getString(R.string.xiaomi_title), 18, INK, true, 24);
+            label(page, getString(R.string.xiaomi_text), 15, MUTED, false, 4);
+            item(group(page, null), R.drawable.ic_bell, "Lock-screen visibility", "",
+                "Settings → Notifications & status bar → Lock screen. Allow Recall there.", this::notifications);
+            if (wake) {
+                Boolean locked = Xiaomi.allowed(this, Xiaomi.SHOW_WHEN_LOCKED);
+                Boolean background = Xiaomi.allowed(this, Xiaomi.BACKGROUND_START);
+                Boolean both = locked == null || background == null ? null : (Boolean) (locked && background);
+                row(R.string.xiaomi_permissions, R.string.xiaomi_permissions_text, guess(both),
+                    () -> openFirst(Xiaomi.permissions(this)));
+            }
+            row(R.string.xiaomi_autostart, R.string.xiaomi_autostart_text, guess(Xiaomi.allowed(this, Xiaomi.AUTOSTART)),
+                () -> openFirst(Xiaomi.autostart()));
+            row(R.string.xiaomi_battery, R.string.xiaomi_battery_text, R.string.check, this::openFirst);
+        }
+        if (!wake) return;
+        LinearLayout options = group(page, "Preview");
+        item(options, R.drawable.ic_palette, "Appearance", appFont() ? "Atlas font" : "System font", null, () ->
+            new android.app.AlertDialog.Builder(this).setTitle("Clock and controls")
+                .setSingleChoiceItems(new String[]{"System font", "Atlas font"}, appFont() ? 1 : 0, (d,i) -> {
+                    Reviews.prefs(this).edit().putBoolean("atlasFont", i == 1).apply();
+                    d.dismiss();
+                    lockPage(page);
+                }).show());
         LinearLayout preview = add(page, column(), 6);
         preview.setClipToOutline(true);
         preview.setBackgroundResource(R.drawable.scenery);
@@ -60,55 +137,28 @@ abstract class Setup extends Atlas {
             side.setText(answer ? "Answer · 1 left" : "Question · 1 left");
             flip.setText(answer ? "Show question" : getString(R.string.show_answer));
         });
-        Button test = button(page, R.string.test, TEAL, WHITE, 12, () -> {
-            if (!Reviews.large(this)) { toggleCard(); return; }
-            Reviews.startTest(this);
-            lockPage(page);
+    }
+
+    abstract void redrawSetup();
+
+    private void choice(LinearLayout modes, String value, int icon, String title, String detail) {
+        boolean selected = value.equals(Reviews.mode(this));
+        item(modes, icon, title, selected ? "✓" : "", detail, () -> {
+            if (!selected) Reviews.choose(this, value);
+            redrawSetup();
+            if (!Reviews.MANUAL.equals(value) && !Reviews.enabled(this)) notifications();
         });
-        if (!large) test.setText(R.string.enable_lock);
-        else if (testMessage() != R.string.test_text) {
-            TextView result = label(page, getString(testMessage()), 14, TEAL, false, 8);
-            result.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private String testStatus() {
+        int message = testMessage();
+        if (message == R.string.test_shown) {
+            long time = Reviews.prefs(this).getLong(Reviews.TEST_TIME, 0);
+            return "Test passed · " + java.text.DateFormat.getDateTimeInstance(3, 3).format(new java.util.Date(time));
         }
-        centeredIcon(test, R.drawable.ic_smartphone);
-        LinearLayout options = group(page, null);
-        LinearLayout toggle = item(options, R.drawable.ic_layers, "Show cards on wake", "", null, this::toggleCard);
-        toggle.removeViewAt(toggle.getChildCount()-1);
-        android.widget.Switch sw = new android.widget.Switch(this);
-        sw.setChecked(large);
-        sw.setContentDescription("Show cards on wake");
-        sw.setOnClickListener(v -> toggleCard());
-        toggle.addView(sw);
-        item(options, R.drawable.ic_palette, "Appearance", appFont() ? "Atlas font" : "System font", null, () ->
-            new android.app.AlertDialog.Builder(this).setTitle("Clock and controls")
-                .setSingleChoiceItems(new String[]{"System font", "Atlas font"}, appFont() ? 1 : 0, (d,i) -> {
-                    Reviews.prefs(this).edit().putBoolean("atlasFont", i == 1).apply();
-                    d.dismiss();
-                    lockPage(page);
-                }).show());
-        LinearLayout permissions = group(page, "Permissions");
-        item(permissions, R.drawable.ic_bell, "Notifications", notify ? "Allowed" : "Allow", null, this::notifications);
-        item(permissions, R.drawable.ic_app_window, "Display over other apps", Settings.canDrawOverlays(this) ? "Allowed" : "Allow",
-            null, () -> openFirst(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri())));
-        android.app.AlarmManager am = getSystemService(android.app.AlarmManager.class);
-        boolean exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms();
-        item(permissions, R.drawable.ic_alarm_clock, "Alarms & reminders", exact ? "Allowed" : "Allow", null,
-            exact ? null : () -> openFirst(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, appUri())));
-        label(page, getString(R.string.setup_privacy), 13, MUTED, false, 10);
-        if (!large && Reviews.prefs(this).getBoolean("large", true))
-            button(page, R.string.notifications_only, NONE, TEAL, 8, () -> setCard(false));
-        if (Xiaomi.isXiaomi()) {
-            label(page, getString(R.string.xiaomi_title), 18, INK, true, 24);
-            label(page, getString(R.string.xiaomi_text), 15, MUTED, false, 4);
-            Boolean locked = Xiaomi.allowed(this, Xiaomi.SHOW_WHEN_LOCKED);
-            Boolean background = Xiaomi.allowed(this, Xiaomi.BACKGROUND_START);
-            Boolean both = locked == null || background == null ? null : (Boolean) (locked && background);
-            row(R.string.xiaomi_permissions, R.string.xiaomi_permissions_text, guess(both),
-                () -> openFirst(Xiaomi.permissions(this)));
-            row(R.string.xiaomi_autostart, R.string.xiaomi_autostart_text, guess(Xiaomi.allowed(this, Xiaomi.AUTOSTART)),
-                () -> openFirst(Xiaomi.autostart()));
-            row(R.string.xiaomi_battery, R.string.xiaomi_battery_text, R.string.check, this::openFirst);
-        }
+        if (message == R.string.test_waiting) return "Waiting for wake";
+        if (message == R.string.test_text) return "Ready to test";
+        return "Test incomplete";
     }
 
     /** Xiaomi's codes are undocumented, so never claim more than a guess. */
@@ -133,11 +183,11 @@ abstract class Setup extends Atlas {
     private int testMessage() {
         SharedPreferences prefs = Reviews.prefs(this);
         switch (prefs.getString(Reviews.TEST_RESULT, "")) {
-            case Reviews.SHOWN: return R.string.test_shown;
+            case Reviews.SHOWN: return prefs.getLong(Reviews.TEST_TIME, 0) > 0 ? R.string.test_shown : R.string.test_text;
             case Reviews.BLOCKED: return R.string.test_blocked;
             case Reviews.UNSEEN: return R.string.test_unseen;
             case Reviews.WAITING:
-                boolean late = System.currentTimeMillis() - prefs.getLong(Reviews.TEST_TIME, 0) > Logic.MIN;
+                boolean late = !Reviews.testing(this);
                 return late ? R.string.test_late : R.string.test_waiting;
             default: return R.string.test_text;
         }
@@ -155,17 +205,4 @@ abstract class Setup extends Atlas {
         }
     }
 
-    private void toggleCard() {
-        boolean on = !Reviews.large(this);
-        setCard(on);
-        if (on && !Settings.canDrawOverlays(this)) {
-            openFirst(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, appUri()));
-        }
-    }
-
-    private void setCard(boolean on) {
-        Reviews.prefs(this).edit().putBoolean("large", on).apply();
-        Reviews.refresh(this);
-        lockPage(page);
-    }
 }

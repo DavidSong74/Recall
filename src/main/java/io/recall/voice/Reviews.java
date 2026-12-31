@@ -28,7 +28,7 @@ public class Reviews extends BroadcastReceiver {
     /** Outcome of the last lock-screen test, stored under this preference key. */
     static final String TEST_RESULT = "test", TEST_TIME = "testTime";
     /** ID of the card made last, which the lock-screen test shows. */
-    static final String NEWEST = "newest";
+    static final String NEWEST = "newest", FIRST_PRACTICE = "firstPractice";
     static final String WAITING = "waiting", BLOCKED = "blocked", UNSEEN = "unseen", SHOWN = "shown";
 
     private static String revealed;
@@ -58,16 +58,51 @@ public class Reviews extends BroadcastReceiver {
             && nm.getNotificationChannel(CHANNEL).getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
-    /** True when the lock-screen card is switched on and Android lets Recall open it. */
-    static boolean large(Context c) {
-        return prefs(c).getBoolean("large", false) && Settings.canDrawOverlays(c);
+    static final String WAKE = "wake", PUBLIC = "public", PRIVATE = "private", MANUAL = "manual";
+
+    static String mode(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.contains("mode")) {
+            // Freeze the old choice once. A later permission grant must never opt a new user in.
+            String legacy = p.contains("large") ? (p.getBoolean("large", false) ? WAKE : PUBLIC)
+                : p.contains(NEWEST) && enabled(c) ? PUBLIC : "";
+            p.edit().putString("mode", legacy).apply();
+        }
+        return p.getString("mode", "");
     }
 
-    /** Someone who switched the card off has finished setup. On Xiaomi, only a seen test card proves it works. */
+    static void choose(Context c, String mode) {
+        revealed = null;
+        prefs(c).edit().putString("mode", mode).remove(FIRST_PRACTICE).remove(TEST_RESULT).remove(TEST_TIME).apply();
+        c.getSystemService(NotificationManager.class).cancel(ID);
+        refresh(c);
+    }
+
+    static boolean publicCards(Context c) {
+        return WAKE.equals(mode(c)) || PUBLIC.equals(mode(c));
+    }
+
+    static boolean canNotify(Context c) {
+        return (publicCards(c) || PRIVATE.equals(mode(c))) && enabled(c);
+    }
+
+    static boolean exact(Context c) {
+        return exact(c.getSystemService(AlarmManager.class));
+    }
+
+    static boolean large(Context c) {
+        return WAKE.equals(mode(c)) && Settings.canDrawOverlays(c) && exact(c);
+    }
+
+    static boolean ready(Context c) {
+        return large(c) && enabled(c);
+    }
+
     static boolean needsSetup(Context c) {
-        if (!enabled(c)) return true;
-        if (!prefs(c).getBoolean("large", true)) return false;
-        return !large(c) || (Xiaomi.isXiaomi() && !SHOWN.equals(prefs(c).getString(TEST_RESULT, null)));
+        if (MANUAL.equals(mode(c))) return false;
+        if (!WAKE.equals(mode(c))) return !canNotify(c);
+        return !ready(c) || !SHOWN.equals(prefs(c).getString(TEST_RESULT, ""))
+            || prefs(c).getLong(TEST_TIME, 0) <= 0;
     }
 
     /** Brings the notification, alarm and screen watcher in line with the deck. */
@@ -77,7 +112,9 @@ public class Reviews extends BroadcastReceiver {
         PendingIntent alarm = broadcast(c, DUE, "alarm");
         am.cancel(alarm);
         Card card = Card.firstActive(Card.all(c));
-        boolean due = card != null && card.isDue(), notify = enabled(c), large = large(c);
+        boolean due = card != null && card.isDue(), notify = canNotify(c), large = large(c);
+        if ((!large || !notify) && prefs(c).contains(TEST_RESULT))
+            prefs(c).edit().remove(TEST_RESULT).remove(TEST_TIME).apply();
         if (!due) quietUntil = 0;
         if (large && (due || testing(c))) Watcher.start(c);
         else Watcher.stop();
@@ -85,8 +122,17 @@ public class Reviews extends BroadcastReceiver {
         else nm.cancel(ID);
         if (card == null || !(notify || large)) return;
         // Only an exact alarm may start the watcher while Recall is in the background.
-        if (!due && large && exact(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
-        else if (!due) am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
+        if (!due) {
+            if (large && exact(am)) {
+                try {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
+                    return;
+                } catch (SecurityException revoked) {
+                    Log.w("Recall", "Exact alarm unavailable, using a delayed reminder", revoked);
+                }
+            }
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, card.due, alarm);
+        }
         // A recheck need not wake a sleeping phone. It arrives when the phone next wakes,
         // even if the system has killed Recall and its watcher.
         else am.setAndAllowWhileIdle(AlarmManager.RTC,
@@ -98,6 +144,16 @@ public class Reviews extends BroadcastReceiver {
     }
 
     static Notification notification(Context c, Card card) {
+        if (!publicCards(c)) {
+            int count = Card.countDue(c);
+            return new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.wave)
+                .setColor(Screen.TEAL).setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setContentTitle(count + (count == 1 ? " card due" : " cards due"))
+                .setContentText("Open Recall to review").setOnlyAlertOnce(true).setShowWhen(false)
+                .setContentIntent(PendingIntent.getActivity(c, 1, new Intent(c, Review.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE)).build();
+        }
         boolean answer = card.token().equals(revealed);
         String text = answer ? card.back : card.front;
         Notification.Builder n = new Notification.Builder(c, CHANNEL)
@@ -141,6 +197,7 @@ public class Reviews extends BroadcastReceiver {
 
     /** Opens the card above the lock screen. Never turns the display on or dismisses the keyguard. */
     static void showLocked(Context c) {
+        if (!large(c)) return;
         if (testing(c)) {
             if (!isLocked(c)) return;
             // LockCard replaces "blocked" with "shown" once the card is really on screen.
@@ -165,6 +222,7 @@ public class Reviews extends BroadcastReceiver {
 
     /** Shows the newest card the next time the phone is locked, launched just as a real review is. */
     static void startTest(Context c) {
+        if (!ready(c)) return;
         long now = System.currentTimeMillis();
         prefs(c).edit().putString(TEST_RESULT, WAITING).putLong(TEST_TIME, now).apply();
         c.getSystemService(AlarmManager.class)
@@ -180,7 +238,9 @@ public class Reviews extends BroadcastReceiver {
     }
 
     static void testResult(Context c, String result) {
-        prefs(c).edit().putString(TEST_RESULT, result).apply();
+        SharedPreferences.Editor edit = prefs(c).edit().putString(TEST_RESULT, result);
+        if (SHOWN.equals(result)) edit.putLong(TEST_TIME, System.currentTimeMillis());
+        edit.apply();
     }
 
     /** Applies a rating or Later. Returns false if this review was already handled elsewhere. */
@@ -226,6 +286,7 @@ public class Reviews extends BroadcastReceiver {
             showLocked(c);
             return;
         }
+        if (!publicCards(c)) return;
         List<String> token = i.getData().getPathSegments();
         Card card = token.size() == 2 ? Card.load(c, token.get(0)) : null;
         if (card == null || card.archived || !String.valueOf(card.due).equals(token.get(1))) return;

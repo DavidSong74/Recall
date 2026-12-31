@@ -25,7 +25,8 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 import android.window.OnBackInvokedCallback;
-import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -41,7 +42,7 @@ import org.json.JSONException;
 /** Home: what is due, how to add a card, and the deck by folder. */
 public class Main extends Setup {
     private static final int EXPORT = 1, IMPORT = 2;
-    private static final int MAX_FILE = 5_000_000;
+    private static final int PRACTICE = 3;
 
     /** Filter value for archived cards. Folder names are trimmed, so none can equal it. */
     static final String ARCHIVED = " archived";
@@ -60,7 +61,7 @@ public class Main extends Setup {
     private LinearLayout home, navigation, actions, page;
     private ScrollView other;
     private TextView example, title;
-    private View setup;
+    private LinearLayout notices;
     private String query = "";
     Banner banner;
     private boolean shortScreen;
@@ -176,11 +177,15 @@ public class Main extends Setup {
                 }
             });
         }
-        list.addHeaderView(lead, null, false);
+        LinearLayout intro = column();
+        intro.addView(lead);
+        notices = add(intro, column(), 0);
+        notices.setPadding(dp(20), 0, dp(20), 0);
+        list.addHeaderView(intro, null, false);
         LinearLayout footer = column();
         footer.setPadding(dp(20), 0, dp(20), dp(10));
         example = label(footer, "", 16, MUTED, false, 6);
-        setup = button(footer, R.string.finish_setup, MINT, TEAL, 12, () -> tab(LOCK));
+
         tip = label(footer, getString(R.string.hold_tip), 13, MUTED, false, 12);
         list.addFooterView(footer, null, false);
         list.setAdapter(adapter);
@@ -387,7 +392,7 @@ public class Main extends Setup {
         if (wait <= 0) return getString(R.string.due_now);
         if (wait < Logic.MIN) return getString(R.string.due_soon);
         long unit = wait < 60 * Logic.MIN ? Logic.MIN : wait < Logic.DAY ? 60 * Logic.MIN : Logic.DAY;
-        long n = wait / unit;
+        long n = 1 + (wait - 1) / unit;
         return "In " + n + (unit == Logic.MIN ? " min" : (unit == Logic.DAY ? " day" : " hour") + (n == 1 ? "" : "s"));
     }
 
@@ -418,6 +423,55 @@ public class Main extends Setup {
         if (archived) chip(filters, getString(R.string.archived_label), ARCHIVED.equals(filter), () -> show(ARCHIVED));
     }
 
+    @Override void redrawSetup() {
+        other.scrollTo(0, 0);
+        render();
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        Reviews.refresh(this);
+        render();
+    }
+
+    private void notices(List<Card> all) {
+        notices.removeAllViews();
+        SharedPreferences prefs = Reviews.prefs(this);
+        String id = prefs.getString(Reviews.FIRST_PRACTICE, null);
+        Card first = id == null ? null : Card.load(this, id);
+        if (first != null && !first.archived && !first.isDue() && first.history.length() == 0) {
+            LinearLayout box = panel(notices, 4);
+            label(box, "First card saved", 18, INK, true, 0);
+            String time = android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(first.due));
+            label(box, "First review at " + time + ". Practice won’t change the schedule.", 14, MUTED, false, 6);
+            button(box, R.string.try_now, TEAL, WHITE, 12, () ->
+                startActivityForResult(new Intent(this, Review.class).putExtra(Review.PRACTICE, id), PRACTICE));
+            button(box, R.string.reminders, MINT, TEAL, 6, () -> {
+                prefs.edit().remove(Reviews.FIRST_PRACTICE).apply();
+                tab(LOCK);
+            });
+            button(box, R.string.add_more, NONE, TEAL, 4, () -> {
+                prefs.edit().remove(Reviews.FIRST_PRACTICE).apply();
+                newCard(false);
+            });
+        } else {
+            if (id != null) prefs.edit().remove(Reviews.FIRST_PRACTICE).apply();
+            if (Reviews.needsSetup(this) && Card.firstActive(all) != null)
+                button(notices, R.string.reminders, MINT, TEAL, 4, () -> tab(LOCK));
+        }
+        if (all.size() >= 20 && !prefs.contains("lastExport") && !prefs.getBoolean("backupDismissed", false)) {
+            item(group(notices, null), R.drawable.ic_upload, "Back up your deck", "",
+                "Uninstalling deletes local cards. Save a copy.", () ->
+                    new AlertDialog.Builder(this).setTitle("Save a backup?")
+                        .setMessage("Choose a private location. The file contains readable cards and review history.")
+                        .setPositiveButton("Export", (d,i) -> pick(EXPORT))
+                        .setNegativeButton("Dismiss", (d,i) -> {
+                            prefs.edit().putBoolean("backupDismissed", true).apply();
+                            render();
+                        }).show());
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         resumed = true;
@@ -444,7 +498,13 @@ public class Main extends Setup {
         if (tab != CARDS) {
             catchBack(true);
             page.removeAllViews();
-            if (tab == LOCK) lockPage(page);
+            if (tab == LOCK) {
+                lockPage(page);
+                if (resumed && Reviews.testing(this)) {
+                    long end = Reviews.prefs(this).getLong(Reviews.TEST_TIME, 0) + Logic.MIN;
+                    handler.postDelayed(tick, Math.max(100, end - System.currentTimeMillis() + 50));
+                }
+            }
             if (tab == FOLDERS) foldersPage();
             if (tab == SETTINGS) settingsPage();
             return;
@@ -485,7 +545,7 @@ public class Main extends Setup {
         count.setText(getString(R.string.selected, selected.size()));
         archive.setText(ARCHIVED.equals(filter) ? R.string.restore : R.string.archive);
         tip.setVisibility(cards.size() > 1 && !Reviews.prefs(this).getBoolean("held", false) ? View.VISIBLE : View.GONE);
-        setup.setVisibility(Reviews.needsSetup(this) ? View.VISIBLE : View.GONE);
+        notices(all);
         String heading = filter == null ? "All cards" : ARCHIVED.equals(filter) ? "Archived"
             : filter.isEmpty() ? "Unfiled" : filter;
         String summary = cards.isEmpty() ? "Add a card" : ARCHIVED.equals(filter) ? "Reviews paused"
@@ -493,10 +553,15 @@ public class Main extends Setup {
         if (!query.isEmpty() && cards.isEmpty()) summary = "No matches";
         if (due > 0) summary = filter == null && query.isEmpty()
             ? getResources().getQuantityString(R.plurals.review, due, due) : "Review all · " + due;
-        banner.bind(heading, cards.size(), summary, filter == null, due > 0,
-            () -> startActivity(new Intent(this, Review.class)));
+        boolean add = due == 0 && cards.isEmpty() && query.isEmpty();
+        banner.bind(all.isEmpty() ? "Welcome" : heading, cards.size(), summary, filter == null, due > 0 || add,
+            () -> { if (add) newCard(false); else startActivity(new Intent(this, Review.class)); });
         example.setVisibility(cards.isEmpty() ? View.VISIBLE : View.GONE);
-        example.setText(query.isEmpty() ? getString(R.string.example) : "No matching cards in this deck.");
+        example.setText(!query.isEmpty() ? "No matching cards in this deck." : all.isEmpty()
+            ? "Remember a little at a time. Recall brings cards back when they’re due, in the app or on your lock screen.\n\n"
+                + "Tap Type to write both sides, or dictate in English.\n“Question, what is the capital of Australia? Answer, Canberra.”\n\n"
+                + "Try it immediately. First review in " + Reviews.prefs(this).getInt("first", 10) + " min."
+            : getString(R.string.example));
         title.setText(query.isEmpty() ? "Flashcards" : "×  " + query);
         title.setOnClickListener(query.isEmpty() ? null : v -> searchFor(""));
         adapter.notifyDataSetChanged();
@@ -614,7 +679,11 @@ public class Main extends Setup {
         option(reviews, R.drawable.ic_clock_3, "First review", "first", 10, " min", new int[]{1,5,10,15,30,60});
         option(reviews, R.drawable.ic_brain, "Target retention", "retention", 90, "%", new int[]{80,85,90,95});
         option(reviews, R.drawable.ic_calendar_days, "Maximum interval", "maximum", 365, " days", new int[]{30,60,90,180,365});
+        long last = Reviews.prefs(this).getLong("lastExport", 0);
         LinearLayout data = group(page, "Your data");
+        label(page, "Uninstalling deletes your local deck. Keep backups private. They include readable questions, answers and history.", 14, MUTED, false, 10);
+        label(page, last == 0 ? "No backup exported yet" : "Last export · "
+            + java.text.DateFormat.getDateTimeInstance(2, 3).format(new java.util.Date(last)), 14, TEAL, true, 6);
         item(data, R.drawable.ic_upload, "Export deck", "", "Save cards and review history", () -> pick(EXPORT));
         item(data, R.drawable.ic_download, "Import deck", "", "Add missing cards from a backup", () -> pick(IMPORT));
         LinearLayout about = group(page, "About");
@@ -625,7 +694,7 @@ public class Main extends Setup {
         item(about, R.drawable.ic_shield_check, "Privacy", "", null, () -> info("Privacy",
             "Your deck stays on this phone unless you export it. Your speech service may process audio online. "
             + getString(R.string.setup_privacy)));
-        label(page, "Recall 1.6 for Android", 13, MUTED, false, 18).setGravity(Gravity.CENTER);
+        label(page, "Recall 1.7 for Android", 13, MUTED, false, 18).setGravity(Gravity.CENTER);
     }
 
     private void option(LinearLayout group, int icon, String title, String key, int fallback, String unit, int[] values) {
@@ -660,52 +729,58 @@ public class Main extends Setup {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == PRACTICE) {
+            if (result == RESULT_OK) {
+                Reviews.prefs(this).edit().remove(Reviews.FIRST_PRACTICE).apply();
+                new AlertDialog.Builder(this).setTitle("Practice complete")
+                    .setMessage("Your rating wasn’t saved. Your first review is still on schedule.")
+                    .setPositiveButton("Set up reminders", (d,i) -> tab(LOCK))
+                    .setNegativeButton("Done", null).show();
+            }
+            return;
+        }
         if (result != RESULT_OK || data == null || data.getData() == null) return;
         Uri file = data.getData();
         // The file may live in cloud storage, so keep it off the main thread.
         new Thread(() -> {
             try {
                 if (request == EXPORT) {
-                    write(file, Backup.export(Card.all(this)));
-                    runOnUiThread(() -> toast(R.string.exported));
+                    List<Card> snapshot = Card.all(this);
+                    try (OutputStream out = getContentResolver().openOutputStream(file, "wt")) {
+                        if (out == null) throw new IOException();
+                        try (OutputStreamWriter writer = new OutputStreamWriter(out, StandardCharsets.UTF_8)) {
+                            Backup.write(writer, snapshot);
+                        }
+                    }
+                    Reviews.prefs(this).edit().putLong("lastExport", System.currentTimeMillis()).apply();
+                    runOnUiThread(() -> {
+                        if (!isDestroyed()) {
+                            render();
+                            toast("Exported " + snapshot.size() + " cards");
+                        }
+                    });
                 } else {
-                    String text = read(file);
-                    runOnUiThread(() -> merge(text));
+                    Backup.Restore restore;
+                    try (InputStream in = getContentResolver().openInputStream(file)) {
+                        if (in == null) throw new IOException();
+                        restore = Backup.read(new InputStreamReader(in, StandardCharsets.UTF_8));
+                    }
+                    runOnUiThread(() -> {
+                        restore.apply(this);
+                        Reviews.refresh(this);
+                        if (!isDestroyed() && !isFinishing()) {
+                            render();
+                            info("Import complete", "Added " + restore.added + "  ·  Already present " + restore.duplicates
+                                + "  ·  Invalid " + restore.skipped + "\n\nExisting cards were left unchanged.");
+                        }
+                    });
                 }
-            } catch (IOException | JSONException | RuntimeException e) {
-                runOnUiThread(() -> toast(request == EXPORT ? R.string.export_failed : R.string.import_failed));
+            } catch (JSONException e) {
+                runOnUiThread(() -> toast(e.getMessage() + ". Choose a Recall backup."));
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> toast(request == EXPORT ? "Couldn’t write backup. Check storage and file access."
+                    : "Couldn’t read backup. Check file access and try again."));
             }
         }).start();
-    }
-
-    private void merge(String text) {
-        try {
-            int added = Backup.merge(this, text);
-            toast(getResources().getQuantityString(R.plurals.imported, added, added));
-            Reviews.refresh(this);
-            render();
-        } catch (JSONException e) {
-            toast(R.string.import_failed);
-        }
-    }
-
-    private void write(Uri file, String text) throws IOException {
-        try (OutputStream out = getContentResolver().openOutputStream(file, "wt")) {
-            if (out == null) throw new IOException();
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    private String read(Uri file) throws IOException {
-        try (InputStream in = getContentResolver().openInputStream(file)) {
-            if (in == null) throw new IOException();
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] part = new byte[8192];
-            for (int n; (n = in.read(part)) > 0; ) {
-                out.write(part, 0, n);
-                if (out.size() > MAX_FILE) throw new IOException();
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 }

@@ -46,7 +46,7 @@ public class Editor extends Screen {
         LinearLayout page = column();
         page.setPadding(dp(20), dp(20), dp(20), dp(24));
         label(page, getString(isNew ? R.string.new_card : R.string.edit_card), 28, INK, true, 0);
-        hint = label(page, getString(isNew ? R.string.hint_new : card.archived ? R.string.hint_archived : R.string.hint_edit), 15, MUTED, false, 4);
+        hint = label(page, getString(isNew ? (spoken ? R.string.hint_new : R.string.hint_type) : card.archived ? R.string.hint_archived : R.string.hint_edit), 15, MUTED, false, 4);
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         front = field(page, R.string.question, 101);
         back = field(page, R.string.answer, 102);
@@ -190,7 +190,7 @@ public class Editor extends Screen {
 
     void save() {
         if (isFinishing() || !store(card != null && card.archived)) return;
-        if (card == null) toast(savedMessage());
+        if (card == null && !Reviews.prefs(this).contains(Reviews.FIRST_PRACTICE)) toast(savedMessage());
         finish();
     }
 
@@ -206,7 +206,7 @@ public class Editor extends Screen {
     }
 
     private String savedMessage() {
-        return Reviews.enabled(this) || Reviews.large(this) ? getString(R.string.saved, Reviews.prefs(this).getInt("first", 10)) : getString(R.string.saved_no_reminders);
+        return getString(R.string.saved, Reviews.prefs(this).getInt("first", 10));
     }
 
     /** Saves both sides and the folder without touching the schedule. Returns false if a side is empty. */
@@ -227,8 +227,16 @@ public class Editor extends Screen {
         saved.back = b;
         saved.folder = folder;
         saved.archived = archived;
+        if (card == null) {
+            android.content.SharedPreferences prefs = Reviews.prefs(this);
+            Reviews.mode(this); // Resolve any pre-1.7 preference before setting NEWEST.
+            android.content.SharedPreferences.Editor edit = prefs.edit()
+                .putString(FOLDER, folder).putString(Reviews.NEWEST, saved.id);
+            if (!prefs.contains(Reviews.NEWEST) && Card.db(this).getAll().isEmpty())
+                edit.putString(Reviews.FIRST_PRACTICE, saved.id);
+            edit.apply();
+        }
         saved.save(this);
-        if (card == null) Reviews.prefs(this).edit().putString(FOLDER, folder).putString(Reviews.NEWEST, saved.id).apply();
         Reviews.refresh(this);
         return true;
     }

@@ -1,6 +1,6 @@
 # Recall for Android
 
-Recall 1.6 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
+Recall 1.7 is a native Java app for Android 8 and newer. Dictate both sides of a flashcard in one go, then review due cards on the lock screen. No account is needed.
 
 ## Run the project
 
@@ -11,8 +11,9 @@ On this Mac, double-click [Preview.command](Preview.command) to start the Recall
 ## Use it
 
 1. Tap **Dictate card** and say, for example, “Question, which planet has the shortest day? Answer, Jupiter.” “Front … Back …” also works. The first divider word splits the transcript, so avoid saying “answer” within the question. Correct either side, then save. **Type** skips dictation, and **Save and add another** goes straight on to the next card.
-2. Open **Lock screen**, enable cards and check the permissions. Anyone holding your phone can read and rate these cards, so keep sensitive information out of your deck.
-3. Tap **Test on lock screen**, then turn the screen off and on again. Your newest card should be there straight away. Test ratings are not saved, and rating it moves on to any cards that are due. Setup then tells you whether the card really appeared.
+2. Tap **Try now** after saving your first card. Reveal the answer and try a rating. This practice round leaves the schedule and history untouched.
+3. Choose **Set up reminders** or open **Lock screen**. **Private reminders** shows only a count and opens a normal review after unlock. **In-app only** schedules no reminders. **Notifications only** allows anyone holding the phone to reveal and rate cards. **Cards on wake** also opens a large card above the lock screen.
+4. For cards on wake, follow the permission prompts. If Android shows an app list, choose Recall, allow display over other apps and return. Tap **Test on lock screen**, turn the display off, then wake without unlocking within a minute. Avoid fingerprint or face unlock. The test uses your last created card if active, otherwise a sample. Its rating is discarded. Any due cards that follow are real reviews.
 
 By default, the first review is due ten minutes after saving. Tap a saved card to edit, archive or delete it. Editing keeps its review date.
 
@@ -33,13 +34,13 @@ Reviews mix cards from every folder.
 
 ## Lock-screen card
 
-When a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for a few seconds and returns to the answer. On **All caught up**, tap **Visit Recall** to open the app and unlock as usual if prompted. Otherwise the card closes automatically. The card shows how many are left, and long text scrolls above the buttons.
+With **Cards on wake** enabled, when a review comes due while the phone is locked, Recall opens a card above the lock screen without turning on the display. The card waits there until you next wake the phone. Tap it to flip, then choose Again, Hard, Good or Easy. The next due question follows, and the card closes when none remain. The phone stays locked. After each rating, **Undo** is available for a few seconds and returns to the answer. On **All caught up**, tap **Visit Recall** to open the app and unlock as usual if prompted. Otherwise the card closes automatically. The card shows how many are left, and long text scrolls above the buttons.
 
 - **Not now** hides all cards for about 15 minutes without rating them. The notification remains.
 - **Remind me in 1 hour** postpones only that question. The next due card follows.
 - If a card comes due while you are using the phone, only the notification appears. The card follows when you next lock and wake it.
 
-The silent notification works without the large card. Expand it for **Reveal** and **Later**, then Again, Good or Easy. Android allows three buttons, so Hard is only on the card. Tapping it opens the review. Swiping it away postpones the question by an hour.
+In either public mode, the silent notification works without the large card. Expand it for **Reveal** and **Later**, then Again, Good or Easy. Android allows three buttons, so Hard is only on the card. Tapping it opens the review. Swiping it away postpones the question by an hour.
 
 ## Xiaomi, Redmi and POCO
 
@@ -66,7 +67,7 @@ Upgrading keeps existing due dates. For older cards without history, the first r
 
 ## Data
 
-Exports contain the cards, their attached folder names, schedules and review history. Empty folders and local settings are not included. Cards stay on the phone in app preferences. Uninstalling or clearing storage erases them, so use **Export** to keep a copy. **Import** adds cards that are missing and never overwrites existing ones. Each side holds up to 500 characters. The installed speech service handles audio and may send it to its provider. Recall does not store recordings.
+Settings shows your last successful export. Recall suggests a backup at 20 cards. Keep the JSON file private. Exports contain the cards, their attached folder names, schedules and review history. Empty folders and local settings are not included. Cards stay on the phone in app preferences. Uninstalling or clearing storage erases them, so use **Export** to keep a copy. **Import** adds cards that are missing and never overwrites existing ones. Import reads the entire document before merging and reports added, duplicate and invalid entries. Both operations stream JSON without the previous 5 MB import cutoff. Each side holds up to 500 characters. The installed speech service handles audio and may send it to its provider. Recall does not store recordings.
 
 ## Font
 
